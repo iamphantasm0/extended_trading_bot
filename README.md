@@ -52,7 +52,9 @@ Your API keys are **extremely sensitive**. This bot uses `.env` files to keep th
 
 ## 📚 Documentation
 
-- **[Complete Guide](GUIDE.md)** - Comprehensive guide covering everything from setup to advanced strategies
+- **[Architecture Guide](ARCHITECTURE.md)** - Detailed code breakdown, all settings, and customization
+- **[Complete Guide](GUIDE.md)** - Setup to advanced strategies
+- **[Security Guide](SECURITY.md)** - API key security best practices
 - **[API Documentation](https://api.docs.extended.exchange/)** - Extended API reference
 - **[Python SDK](https://github.com/x10xchange/python_sdk)** - Official Python SDK repository
 
@@ -78,26 +80,42 @@ Your API keys are **extremely sensitive**. This bot uses `.env` files to keep th
 
 ## ⚙️ Configuration
 
-Key parameters you can adjust:
+All settings are in your `.env` file. Key parameters:
 
-```python
+```env
+# Market to trade
+MARKET=BTC-USD
+
 # Volume Settings
-VOLUME_TARGET_PER_HOUR = 10000  # USD volume target
-MIN_TRADE_SIZE = 0.001           # Minimum trade size
-MAX_TRADE_SIZE = 0.01            # Maximum trade size
-TRADES_PER_HOUR = 20             # Trade frequency
+TRADES_PER_HOUR=20               # Trade frequency (higher = more volume)
+MIN_TRADE_SIZE=0.001             # Minimum trade size
+MAX_TRADE_SIZE=0.01              # Maximum trade size
 
 # Risk Management
-MAX_POSITION_SIZE = 0.1          # Max exposure
-STOP_LOSS_PERCENTAGE = 2.0       # Auto-exit at -2%
-TAKE_PROFIT_PERCENTAGE = 3.0     # Auto-exit at +3%
-MAX_LEVERAGE = 10                # Maximum leverage
+MAX_POSITION_SIZE=0.1            # Max position allowed
+MAX_LEVERAGE=10                  # Maximum leverage
+STOP_LOSS_PERCENTAGE=2.0         # Auto-exit at -2% loss
+TAKE_PROFIT_PERCENTAGE=3.0       # Auto-exit at +3% profit
 
-# Strategy
-SPREAD_PERCENTAGE = 0.1          # Order spread (0.1%)
-ENABLE_TREND_FOLLOWING = True    # Follow trends
-ENABLE_MEAN_REVERSION = True     # Trade reversals
+# Order Placement
+SPREAD_PERCENTAGE=0.1            # Distance from market price (0.1%)
+
+# Strategies
+ENABLE_TREND_FOLLOWING=true      # Follow price momentum
+ENABLE_MEAN_REVERSION=true       # Trade reversals
 ```
+
+### Volume Targeting Examples
+
+| Balance | Leverage | Suggested Settings | Expected Volume/Hour |
+|---------|----------|-------------------|---------------------|
+| $8 | 50x | `TRADES_PER_HOUR=120`, `MIN_TRADE_SIZE=1`, `MAX_TRADE_SIZE=2` | ~$2,000 |
+| $25 | 50x | `TRADES_PER_HOUR=140`, `MIN_TRADE_SIZE=2`, `MAX_TRADE_SIZE=5` | ~$5,000 |
+| $100 | 10x | `TRADES_PER_HOUR=140`, `MIN_TRADE_SIZE=3`, `MAX_TRADE_SIZE=8` | ~$10,000 |
+
+**Note:** Actual volume depends on order fill rate. Tighter `SPREAD_PERCENTAGE` (e.g., 0.03-0.05) = more fills but slightly more risk.
+
+See **[ARCHITECTURE.md](ARCHITECTURE.md)** for detailed code breakdown and all available settings.
 
 ## 📊 What It Does
 
@@ -204,23 +222,30 @@ pytest
 The bot uses a pluggable strategy system. Create a new strategy by extending the base class:
 
 ```python
-from src.strategies.base import TradingStrategy, Signal, SignalDirection
+from src.strategies.base import TradingStrategy, Signal, SignalType
 
 class MyStrategy(TradingStrategy):
-    @property
-    def name(self) -> str:
-        return "MyCustomStrategy"
+    def __init__(self):
+        super().__init__("MyCustomStrategy")
 
     async def evaluate(self, market_price, position_side, position_size):
-        # Your logic here
-        return Signal(SignalDirection.BUY, strength=0.7, reason="My signal")
+        # Your logic here - return Signal or None
+        return Signal(
+            signal_type=SignalType.BUY,
+            strength=0.7,
+            reason="My custom signal"
+        )
+
+    def calculate_size(self, signal, available_balance, max_size):
+        # Return order size based on signal strength
+        return max_size * Decimal(str(signal.strength))
 ```
 
 Then add it to `main.py` in the `create_strategies()` function.
 
 Built-in strategies:
-- **VolumeStrategy** - Generates trading volume with random buy/sell
-- **TrendFollowingStrategy** - Momentum-based trend detection
+- **VolumeStrategy** - Random buy/sell for volume generation
+- **TrendFollowingStrategy** - Follows price momentum (buys uptrends, sells downtrends)
 
 ## 🔧 Troubleshooting
 
