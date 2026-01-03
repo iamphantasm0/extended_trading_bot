@@ -40,7 +40,8 @@ class TradingBot:
         self.config = config
         self.strategies = strategies
         self.is_running = False
-        
+        self.shutdown_event = asyncio.Event()
+
         # Components (initialized in initialize())
         self.trading_client: Optional[PerpetualTradingClient] = None
         self.order_manager: Optional[OrderManager] = None
@@ -254,6 +255,7 @@ class TradingBot:
                 if user_input.strip().lower() == 'q':
                     logger.info("Quit command received")
                     self.is_running = False
+                    self.shutdown_event.set()
                     break
             except EOFError:
                 # Handle case where stdin is closed
@@ -300,12 +302,14 @@ class TradingBot:
                     logger.info(f"Orders placed: {self.order_manager.orders_placed}")
                     logger.info(f"Volume: ${self.order_manager.total_volume:.2f}")
 
-                    # Wait (check for quit every 2 seconds)
+                    # Wait for next trade (or quit signal)
                     logger.info(f"Next trade in {delay:.0f} seconds...")
-                    for _ in range(int(delay / 2)):
-                        if not self.is_running:
-                            break
-                        await asyncio.sleep(2)
+                    try:
+                        await asyncio.wait_for(self.shutdown_event.wait(), timeout=delay)
+                        # Event was set - quit immediately
+                    except asyncio.TimeoutError:
+                        # Normal timeout - continue to next trade
+                        pass
 
                 except Exception as e:
                     logger.error(f"Error in trading loop: {e}")
@@ -324,6 +328,9 @@ class TradingBot:
 
         if self.order_manager:
             await self.order_manager.cancel_all_orders()
+
+        if self.trading_client:
+            await self.trading_client.close()
 
         logger.info("Bot shutdown complete")
 
