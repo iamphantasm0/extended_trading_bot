@@ -1,0 +1,92 @@
+# Extended Trading Bot - Git Ignore File
+# =======================================
+# This file tells Git which files to never commit
+# Protects your sensitive credentials and local data
+
+# Environment variables (MOST IMPORTANT!)
+.env
+.env.local
+.env.*.local
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv
+
+# Log files (contain trading history)
+*.log
+logs/
+extended_bot.log
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Personal configuration files
+config.py
+my_config.py
+local_config.py
+
+# Backup files
+*.bak
+*.backup
+*_backup.py
+
+# Database files (if you add database support)
+*.db
+*.sqlite
+*.sqlite3
+
+# Test files
+test_*.py
+*_test.py
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Coverage reports
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Pyre type checker
+.pyre/
+
+# Personal notes
+notes.txt
+todo.txt
+private_notes.md

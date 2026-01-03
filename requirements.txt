@@ -1,0 +1,24 @@
+# Extended Trading Bot - Python Dependencies
+# Install with: pip install -r requirements.txt
+
+# Core trading SDK
+x10-python-trading>=0.1.0
+
+# Environment variable management (for .env files)
+python-dotenv>=1.0.0
+
+# Standard libraries (usually included with Python, but listed for reference)
+# These should already be available:
+# - asyncio (built-in)
+# - logging (built-in)
+# - datetime (built-in)
+# - decimal (built-in)
+# - random (built-in)
+# - time (built-in)
+# - typing (built-in)
+
+# Optional: For enhanced functionality (uncomment if you want to use them)
+# python-telegram-bot>=20.0  # For Telegram notifications
+# requests>=2.31.0            # For additional API calls
+# pandas>=2.0.0               # For data analysis
+# matplotlib>=3.7.0           # For charting
