@@ -90,3 +90,8 @@ dmypy.json
 notes.txt
 todo.txt
 private_notes.md
+
+# Debug/development scripts
+inspect_*.py
+copy_sdk_files.py
+temp_sdk_view/

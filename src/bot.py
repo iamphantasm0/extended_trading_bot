@@ -1,0 +1,329 @@
+"""
+Trading Bot Coordinator
+=======================
+
+Main bot class that coordinates all trading components.
+"""
+
+import asyncio
+from decimal import Decimal
+from typing import Optional
+
+from x10.perpetual.accounts import StarkPerpetualAccount
+from x10.perpetual.configuration import TESTNET_CONFIG, MAINNET_CONFIG
+from x10.perpetual.orders import OrderSide
+from x10.perpetual.trading_client import PerpetualTradingClient
+
+from .config import BotConfig
+from .trading import OrderManager, PositionManager, MarketDataService
+from .risk import RiskManager
+from .risk.risk_manager import RiskAction
+from .strategies import TradingStrategy
+from .utils import get_logger
+
+logger = get_logger(__name__)
+
+
+class TradingBot:
+    """
+    Main trading bot coordinator.
+    
+    Uses dependency injection for all components, making it
+    testable and extensible.
+    """
+    
+    def __init__(
+        self,
+        config: BotConfig,
+        strategies: list[TradingStrategy],
+    ):
+        self.config = config
+        self.strategies = strategies
+        self.is_running = False
+        
+        # Components (initialized in initialize())
+        self.trading_client: Optional[PerpetualTradingClient] = None
+        self.order_manager: Optional[OrderManager] = None
+        self.position_manager: Optional[PositionManager] = None
+        self.market_data: Optional[MarketDataService] = None
+        self.risk_manager: Optional[RiskManager] = None
+    
+    async def initialize(self) -> bool:
+        """
+        Initialize all bot components.
+        
+        Returns:
+            True if initialization successful
+        """
+        try:
+            logger.info("Initializing Trading Bot...")
+            
+            # Validate configuration
+            errors = self.config.validate()
+            if errors:
+                for error in errors:
+                    logger.error(f"Config error: {error}")
+                return False
+            
+            # Create account
+            stark_account = StarkPerpetualAccount(
+                vault=self.config.api.vault_id,
+                private_key=self.config.api.private_key,
+                public_key=self.config.api.public_key,
+                api_key=self.config.api.api_key,
+            )
+            
+            # Choose network config
+            network_config = TESTNET_CONFIG if self.config.api.use_testnet else MAINNET_CONFIG
+            
+            # Create trading client
+            self.trading_client = PerpetualTradingClient(network_config, stark_account)
+            
+            env_name = "Testnet" if self.config.api.use_testnet else "Mainnet"
+            logger.info(f"[OK] Connected to Extended {env_name}")
+            
+            # Initialize components
+            self.market_data = MarketDataService(
+                trading_client=self.trading_client,
+                market=self.config.trading.market,
+            )
+            
+            self.position_manager = PositionManager(
+                trading_client=self.trading_client,
+                market=self.config.trading.market,
+            )
+            
+            self.order_manager = OrderManager(
+                trading_client=self.trading_client,
+                market=self.config.trading.market,
+                spread_percentage=self.config.trading.spread_percentage,
+            )
+            
+            self.risk_manager = RiskManager(
+                stop_loss_pct=self.config.risk.stop_loss_percentage,
+                take_profit_pct=self.config.risk.take_profit_percentage,
+                max_position_size=float(self.config.risk.max_position_size),
+                max_leverage=self.config.risk.max_leverage,
+            )
+            
+            # Fetch initial data
+            await self.market_data.update()
+            await self.position_manager.update()
+            await self._check_balance()
+            
+            logger.info("[OK] Initialization complete")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Initialization failed: {e}")
+            return False
+    
+    async def _check_balance(self) -> None:
+        """Check and log account balance."""
+        try:
+            response = await self.trading_client.account.get_balance()
+            balance = response.data
+            logger.info(f"Account Balance: ${balance.balance}")
+            logger.info(f"Available for Trade: ${balance.availableForTrade}")
+            logger.info(f"Equity: ${balance.equity}")
+
+            if Decimal(balance.availableForTrade) < 100:
+                logger.warning("[WARN] Low balance! Available for trade < $100")
+
+        except Exception as e:
+            logger.error(f"Error checking balance: {e}")
+    
+    async def _manage_position_risk(self) -> bool:
+        """
+        Check position risk and close if needed.
+        
+        Returns:
+            True if position was closed
+        """
+        if not self.position_manager.has_position:
+            return False
+        
+        market_price = self.market_data.market_price
+        if not market_price:
+            return False
+        
+        pnl = self.position_manager.get_pnl_percentage(market_price)
+        if pnl is None:
+            return False
+        
+        logger.info(f"Position PnL: {pnl:.2f}%")
+        
+        action = self.risk_manager.check_position_risk(pnl)
+        
+        if action in (RiskAction.STOP_LOSS, RiskAction.TAKE_PROFIT):
+            await self._close_position(action.value)
+            return True
+
+        return False
+
+    async def _close_position(self, reason: str) -> None:
+        """Close current position."""
+        if not self.position_manager.has_position:
+            return
+
+        position = self.position_manager.current_position
+        close_side = OrderSide.SELL if position.side == "LONG" else OrderSide.BUY
+
+        market_price = await self.market_data.get_price(refresh=True)
+        price = await self.order_manager.calculate_optimal_price(
+            side=close_side,
+            market_price=market_price,
+            aggressive=True,
+        )
+
+        logger.info(f"Closing position: {reason}")
+
+        await self.order_manager.place_order(
+            side=close_side,
+            size=position.size,
+            price=price,
+            post_only=False,
+            reduce_only=True,
+            expire_minutes=5,
+        )
+
+        await asyncio.sleep(2)
+        await self.position_manager.update()
+
+    async def _execute_strategy(self, strategy: TradingStrategy) -> None:
+        """Execute a single strategy."""
+        if not strategy.enabled:
+            return
+
+        market_price = self.market_data.market_price
+        if not market_price:
+            return
+
+        signal = await strategy.evaluate(
+            market_price=market_price,
+            position_side=self.position_manager.position_side,
+            position_size=self.position_manager.position_size,
+        )
+
+        if not signal:
+            return
+
+        # Calculate size
+        size = strategy.calculate_size(
+            signal=signal,
+            available_balance=Decimal("1000"),  # TODO: get from balance
+            max_size=self.config.trading.max_trade_size,
+        )
+
+        # Validate with risk manager
+        size = self.risk_manager.validate_order_size(
+            order_size=size,
+            current_position_size=self.position_manager.position_size,
+        )
+
+        if size <= 0:
+            return
+
+        # Round to precision
+        size = round(size, self.market_data.quantity_precision)
+
+        # Calculate price
+        price = await self.order_manager.calculate_optimal_price(
+            side=signal.to_order_side(),
+            market_price=market_price,
+            aggressive=(signal.strength > 0.7),
+        )
+
+        logger.info(f"Strategy '{strategy.name}': {signal.reason}")
+
+        await self.order_manager.place_order(
+            side=signal.to_order_side(),
+            size=size,
+            price=price,
+            post_only=True,
+            expire_minutes=60,
+        )
+
+    async def _input_listener(self) -> None:
+        """Listen for 'q' input to gracefully shutdown."""
+        loop = asyncio.get_event_loop()
+        while self.is_running:
+            try:
+                # Run blocking input() in a thread
+                user_input = await loop.run_in_executor(None, input)
+                if user_input.strip().lower() == 'q':
+                    logger.info("Quit command received")
+                    self.is_running = False
+                    break
+            except EOFError:
+                # Handle case where stdin is closed
+                break
+            except Exception:
+                break
+
+    async def run(self) -> None:
+        """Main trading loop."""
+        logger.info("=" * 60)
+        logger.info("STARTING TRADING BOT")
+        logger.info("=" * 60)
+        logger.info(f"Market: {self.config.trading.market}")
+        logger.info(f"Trades per hour: {self.config.trading.trades_per_hour}")
+        logger.info(f"Max position: {self.config.risk.max_position_size}")
+        logger.info(f"Strategies: {[s.name for s in self.strategies]}")
+        logger.info("=" * 60)
+        logger.info("Press 'q' + Enter to quit gracefully")
+        logger.info("=" * 60)
+
+        self.is_running = True
+        delay = 3600 / self.config.trading.trades_per_hour
+
+        # Start input listener task
+        input_task = asyncio.create_task(self._input_listener())
+
+        try:
+            while self.is_running:
+                try:
+                    # Update market data
+                    await self.market_data.update()
+
+                    # Check position risk
+                    await self._manage_position_risk()
+
+                    # Cancel stale orders
+                    await self.order_manager.cancel_old_orders(max_age_minutes=15)
+
+                    # Execute strategies
+                    for strategy in self.strategies:
+                        await self._execute_strategy(strategy)
+
+                    # Log stats
+                    logger.info(f"Orders placed: {self.order_manager.orders_placed}")
+                    logger.info(f"Volume: ${self.order_manager.total_volume:.2f}")
+
+                    # Wait (check for quit every 2 seconds)
+                    logger.info(f"Next trade in {delay:.0f} seconds...")
+                    for _ in range(int(delay / 2)):
+                        if not self.is_running:
+                            break
+                        await asyncio.sleep(2)
+
+                except Exception as e:
+                    logger.error(f"Error in trading loop: {e}")
+                    await asyncio.sleep(60)
+
+        except KeyboardInterrupt:
+            logger.info("Bot stopped by user (Ctrl+C)")
+        finally:
+            self.is_running = False
+            input_task.cancel()
+            await self.cleanup()
+
+    async def cleanup(self) -> None:
+        """Cleanup on shutdown."""
+        logger.info("Cleaning up...")
+
+        if self.order_manager:
+            await self.order_manager.cancel_all_orders()
+
+        logger.info("Bot shutdown complete")
+

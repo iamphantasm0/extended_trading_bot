@@ -21,20 +21,23 @@ An automated trading bot for Extended (formerly x10) perpetual DEX that generate
    ```bash
    # Copy template to .env
    cp .env.template .env
-   
+
    # Edit .env and add your credentials
    nano .env  # or use any text editor
    ```
 
-4. **Test your connection:**
+4. **Run the bot:**
    ```bash
-   python quickstart.py
-   ```
+   # New modular version (recommended)
+   python main.py
 
-5. **Run the bot:**
-   ```bash
+   # Or legacy version
    python extended_trading_bot.py
    ```
+
+5. **Stop the bot gracefully:**
+   - Type `q` + Enter, or
+   - Press Ctrl+C
 
 ## 🔒 Security First
 
@@ -126,19 +129,37 @@ ENABLE_MEAN_REVERSION = True     # Trade reversals
 - **Monitor regularly** - Don't leave unattended for long periods
 - **Start small** - Use minimum sizes until comfortable
 
-## 🛠️ File Structure
+## 🛠️ Project Structure
 
 ```
 .
+├── main.py                    # New entry point (recommended)
+├── extended_trading_bot.py    # Legacy monolithic bot
+├── src/                       # Modular source code
+│   ├── __init__.py
+│   ├── bot.py                 # Bot coordinator
+│   ├── config.py              # Configuration dataclasses
+│   ├── trading/               # Order & position management
+│   │   ├── order_manager.py
+│   │   ├── position_manager.py
+│   │   └── market_data.py
+│   ├── risk/                  # Risk management
+│   │   └── risk_manager.py
+│   ├── strategies/            # Trading strategies
+│   │   ├── base.py            # Strategy interface
+│   │   ├── volume_strategy.py
+│   │   └── trend_following.py
+│   └── utils/                 # Utilities
+│       ├── logging.py
+│       └── exceptions.py
+├── tests/                     # Unit tests
+│   ├── test_config.py
+│   ├── test_risk_manager.py
+│   └── test_strategies.py
 ├── .env                       # YOUR CREDENTIALS (never commit!)
 ├── .env.template              # Template for .env file
-├── .gitignore                 # Protects sensitive files
-├── extended_trading_bot.py    # Main bot script
-├── quickstart.py              # Setup and testing script
-├── setup.py                   # Easy setup wizard
 ├── requirements.txt           # Python dependencies
-├── config_template.py         # Configuration reference
-├── GUIDE.md                   # Comprehensive user guide
+├── pyproject.toml             # Modern Python packaging
 ├── SECURITY.md                # Security best practices
 └── README.md                  # This file
 ```
@@ -146,43 +167,60 @@ ENABLE_MEAN_REVERSION = True     # Trade reversals
 ## 🚀 Usage Examples
 
 ### Basic Usage
-```bash
-# 1. Test your setup
-python quickstart.py
 
-# 2. Run the bot
+```bash
+# Run the modular bot (recommended)
+python main.py
+
+# Or run legacy version
 python extended_trading_bot.py
 ```
 
 ### Testing on Testnet
-```python
-# In extended_trading_bot.py, ensure:
-USE_TESTNET = True
+
+Set in your `.env` file:
+
+```
+USE_TESTNET=true
 ```
 
 ### Running on Mainnet
-```python
-# Only after thorough testing!
-USE_TESTNET = False
+
+Only after thorough testing! Set in `.env`:
+
+```
+USE_TESTNET=false
+```
+
+### Running Tests
+
+```bash
+pip install pytest pytest-asyncio
+pytest
 ```
 
 ## 📈 Adding Your Own Strategies
 
-The bot is designed to be easily extended. Find this section in the code:
+The bot uses a pluggable strategy system. Create a new strategy by extending the base class:
 
 ```python
-# 5. Occasionally place directional trades
-if random.random() < 0.3:  # 30% chance
-    # ADD YOUR STRATEGY HERE
-    side = random.choice([OrderSide.BUY, OrderSide.SELL])
-    await self.place_directional_trade(side, "Your strategy reason")
+from src.strategies.base import TradingStrategy, Signal, SignalDirection
+
+class MyStrategy(TradingStrategy):
+    @property
+    def name(self) -> str:
+        return "MyCustomStrategy"
+
+    async def evaluate(self, market_price, position_side, position_size):
+        # Your logic here
+        return Signal(SignalDirection.BUY, strength=0.7, reason="My signal")
 ```
 
-Example strategies included in the guide:
-- Momentum/trend following
-- Mean reversion
-- Time-based trading
-- Technical indicator-based
+Then add it to `main.py` in the `create_strategies()` function.
+
+Built-in strategies:
+- **VolumeStrategy** - Generates trading volume with random buy/sell
+- **TrendFollowingStrategy** - Momentum-based trend detection
 
 ## 🔧 Troubleshooting
 
