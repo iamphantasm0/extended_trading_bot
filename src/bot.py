@@ -6,6 +6,8 @@ Main bot class that coordinates all trading components.
 """
 
 import asyncio
+import signal
+import sys
 from decimal import Decimal
 from typing import Optional
 
@@ -263,8 +265,27 @@ class TradingBot:
             except Exception:
                 break
 
+    def _setup_signal_handlers(self) -> None:
+        """Setup signal handlers for graceful shutdown (Docker/Linux)."""
+        def signal_handler(signum, frame):
+            sig_name = signal.Signals(signum).name
+            logger.info(f"Received {sig_name}, shutting down gracefully...")
+            self.is_running = False
+            self.shutdown_event.set()
+
+        # Handle SIGTERM (docker stop) and SIGINT (Ctrl+C)
+        if sys.platform != "win32":
+            signal.signal(signal.SIGTERM, signal_handler)
+            signal.signal(signal.SIGINT, signal_handler)
+        else:
+            # Windows only supports SIGINT
+            signal.signal(signal.SIGINT, signal_handler)
+
     async def run(self) -> None:
         """Main trading loop."""
+        # Setup signal handlers for Docker graceful shutdown
+        self._setup_signal_handlers()
+
         logger.info("=" * 60)
         logger.info("STARTING TRADING BOT")
         logger.info("=" * 60)
@@ -273,7 +294,7 @@ class TradingBot:
         logger.info(f"Max position: {self.config.risk.max_position_size}")
         logger.info(f"Strategies: {[s.name for s in self.strategies]}")
         logger.info("=" * 60)
-        logger.info("Press 'q' + Enter to quit gracefully")
+        logger.info("Press 'q' + Enter to quit, or Ctrl+C")
         logger.info("=" * 60)
 
         self.is_running = True

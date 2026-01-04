@@ -2,42 +2,70 @@
 
 An automated trading bot for Extended (formerly x10) perpetual DEX that generates trading volume while attempting to minimize losses or generate profits through smart order placement and position management.
 
-## ⚡ Quick Start
+## ⚡ Quick Start (Docker - Recommended)
 
-1. **Install Python 3.10+** from [python.org](https://www.python.org/downloads/)
+1. **Install Docker Desktop** from [docker.com](https://www.docker.com/products/docker-desktop/)
 
-2. **Install dependencies:**
+2. **Configure your credentials:**
+   ```bash
+   cp .env.template .env
+   # Edit .env with your API keys
+   ```
+
+3. **Run the bot:**
+   ```bash
+   docker compose up
+   ```
+
+4. **Stop the bot:** Press `Ctrl+C`
+
+### Docker Commands Reference
+
+| Command | What it does |
+|---------|--------------|
+| `docker compose up` | Start bot (watch logs in terminal, Ctrl+C to stop) |
+| `docker compose up -d` | Start bot in background (detached) |
+| `docker compose logs -f` | Watch live logs (when running with `-d`) |
+| `docker compose down` | Stop bot gracefully (sends SIGTERM) |
+| `docker compose up --build` | Rebuild after code/requirements changes |
+| `docker compose run --rm bot` | Interactive mode (`q` + Enter to quit works) |
+
+### Which command should I use?
+
+- **First time / watching:** `docker compose up` (logs visible, Ctrl+C to stop)
+- **Background operation:** `docker compose up -d` then `docker compose logs -f`
+- **Interactive mode:** `docker compose run --rm bot` (type `q` to quit)
+- **After code changes:** `docker compose up --build`
+
+> **Note:** First run builds the image (~2-3 min). After that, runs are instant (image is cached). The `--rm` flag removes the container after exit, not the image.
+
+---
+
+## 🐍 Alternative: Run with Python
+
+If you prefer running without Docker:
+
+1. **Install Python 3.12** from [python.org](https://www.python.org/downloads/)
+
+2. **Windows only:** Install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (required for dependencies)
+
+3. **Install dependencies:**
    ```bash
    pip install -r requirements.txt
    ```
 
-3. **Run the setup script (recommended):**
+4. **Configure credentials:**
    ```bash
-   python setup.py
-   ```
-   This will create your `.env` file and configure everything securely.
-
-   **OR manually:**
-   ```bash
-   # Copy template to .env
    cp .env.template .env
-
-   # Edit .env and add your credentials
-   nano .env  # or use any text editor
+   # Edit .env with your API keys
    ```
 
-4. **Run the bot:**
+5. **Run the bot:**
    ```bash
-   # New modular version (recommended)
    python main.py
-
-   # Or legacy version
-   python extended_trading_bot.py
    ```
 
-5. **Stop the bot gracefully:**
-   - Type `q` + Enter, or
-   - Press Ctrl+C
+6. **Stop the bot:** Type `q` + Enter, or `Ctrl+C`
 
 ## 🔒 Security First
 
@@ -53,7 +81,6 @@ Your API keys are **extremely sensitive**. This bot uses `.env` files to keep th
 ## 📚 Documentation
 
 - **[Architecture Guide](ARCHITECTURE.md)** - Detailed code breakdown, all settings, and customization
-- **[Complete Guide](GUIDE.md)** - Setup to advanced strategies
 - **[Security Guide](SECURITY.md)** - API key security best practices
 - **[API Documentation](https://api.docs.extended.exchange/)** - Extended API reference
 - **[Python SDK](https://github.com/x10xchange/python_sdk)** - Official Python SDK repository
@@ -151,47 +178,40 @@ See **[ARCHITECTURE.md](ARCHITECTURE.md)** for detailed code breakdown and all a
 
 ```
 .
-├── main.py                    # New entry point (recommended)
-├── extended_trading_bot.py    # Legacy monolithic bot
-├── src/                       # Modular source code
-│   ├── __init__.py
+├── main.py                    # Entry point
+├── Dockerfile                 # Docker build instructions
+├── docker-compose.yml         # Docker Compose config
+├── src/                       # Source code
 │   ├── bot.py                 # Bot coordinator
-│   ├── config.py              # Configuration dataclasses
+│   ├── config.py              # Configuration
 │   ├── trading/               # Order & position management
-│   │   ├── order_manager.py
-│   │   ├── position_manager.py
-│   │   └── market_data.py
 │   ├── risk/                  # Risk management
-│   │   └── risk_manager.py
 │   ├── strategies/            # Trading strategies
-│   │   ├── base.py            # Strategy interface
-│   │   ├── volume_strategy.py
-│   │   └── trend_following.py
 │   └── utils/                 # Utilities
-│       ├── logging.py
-│       └── exceptions.py
 ├── tests/                     # Unit tests
-│   ├── test_config.py
-│   ├── test_risk_manager.py
-│   └── test_strategies.py
 ├── .env                       # YOUR CREDENTIALS (never commit!)
 ├── .env.template              # Template for .env file
 ├── requirements.txt           # Python dependencies
-├── pyproject.toml             # Modern Python packaging
-├── SECURITY.md                # Security best practices
+├── ARCHITECTURE.md            # Detailed code breakdown
 └── README.md                  # This file
 ```
 
 ## 🚀 Usage Examples
 
-### Basic Usage
+### Docker (Recommended)
 
 ```bash
-# Run the modular bot (recommended)
-python main.py
+docker compose up              # Start bot
+docker compose up -d           # Start in background
+docker compose logs -f         # View logs
+docker compose down            # Stop bot
+docker compose up --build      # Rebuild after changes
+```
 
-# Or run legacy version
-python extended_trading_bot.py
+### Python
+
+```bash
+python main.py
 ```
 
 ### Testing on Testnet
@@ -263,7 +283,7 @@ Built-in strategies:
 - Reduce `TRADES_PER_HOUR`
 - Wait for rate limit to reset
 
-See the [Complete Guide](GUIDE.md) for more troubleshooting tips.
+See the [Architecture Guide](ARCHITECTURE.md) for more details.
 
 ## 📝 Logging
 
@@ -313,7 +333,7 @@ This software is provided "as is" without warranty of any kind. Use at your own 
 
 Need help? Check these resources:
 
-1. **[Complete Guide](GUIDE.md)** - Detailed documentation
+1. **[Architecture Guide](ARCHITECTURE.md)** - Detailed documentation
 2. **Extended Discord** - Community support
 3. **Log files** - Check `extended_bot.log` for errors
 4. **GitHub Issues** - Report bugs or request features
@@ -324,7 +344,7 @@ Need help? Check these resources:
 - [ ] Dependencies installed (`pip install -r requirements.txt`)
 - [ ] API credentials configured
 - [ ] Tested with `quickstart.py`
-- [ ] Read the [Complete Guide](GUIDE.md)
+- [ ] Read the [Architecture Guide](ARCHITECTURE.md)
 - [ ] Started on testnet
 - [ ] Configured risk parameters
 - [ ] Understand the fees and risks

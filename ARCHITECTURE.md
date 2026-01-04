@@ -4,11 +4,71 @@
 
 ---
 
+## 🐳 Running with Docker (Recommended)
+
+### Quick Start
+
+```bash
+docker compose up    # Start bot and watch logs (Ctrl+C to stop)
+```
+
+### All Commands
+
+| Command | What it does |
+|---------|--------------|
+| `docker compose up` | Start bot, watch logs in terminal (Ctrl+C to stop) |
+| `docker compose up -d` | Start bot in background (detached mode) |
+| `docker compose logs -f` | Watch live logs (when running with `-d`) |
+| `docker compose down` | Stop bot gracefully (sends SIGTERM) |
+| `docker compose up --build` | Rebuild image after code/requirements changes |
+| `docker compose run --rm bot` | Interactive mode (stdin works, `q` to quit) |
+
+### Understanding Docker Commands
+
+**`docker compose up` vs `docker compose run`:**
+
+| Aspect | `up` | `run --rm bot` |
+|--------|------|----------------|
+| Reuses container | Yes | No (creates new each time) |
+| Interactive stdin | No | Yes (`q` works) |
+| Auto-cleanup | No | Yes (with `--rm`) |
+| Best for | Watching/production | Interactive/testing |
+
+**What does `-d` mean?**
+- Detached mode - runs in background, frees your terminal
+- Use `docker compose logs -f` to see what it's doing
+- Use `docker compose down` to stop it
+
+**What does `--rm` mean?**
+- Removes the container after exit (not the image)
+- Image stays cached, so subsequent runs are instant
+- Without `--rm`, stopped containers accumulate
+
+**First run on new machine:**
+- Builds image (~2-3 min, downloads dependencies)
+- Image is cached for future runs
+
+**Subsequent runs:**
+- Instant (reuses cached image)
+- Only rebuilds if `Dockerfile` or `requirements.txt` changes
+
+### Stopping the Bot
+
+Three ways to stop gracefully:
+
+1. **Ctrl+C** - When running in foreground (`docker compose up`)
+2. **`docker compose down`** - Sends SIGTERM, bot cleans up
+3. **Type `q` + Enter** - Only works with `docker compose run --rm bot`
+
+---
+
 ## 📁 Project Structure
 
 ```
 extended_trading_bot/
 ├── main.py                 # Entry point - starts the bot
+├── Dockerfile              # Docker build instructions
+├── docker-compose.yml      # Docker Compose config
 ├── .env                    # Your settings (copy from .env.template)
 ├── .env.template           # Template with all available settings
 ├── src/
@@ -28,6 +88,30 @@ extended_trading_bot/
 │       └── logging.py          # Console + file logging
 └── tests/                  # Unit tests
 ```
+
+---
+
+## 🐳 Docker Files
+
+### `Dockerfile`
+
+| Line | Code | What it does |
+|------|------|--------------|
+| 2 | `FROM python:3.12-slim` | Base image - Python 3.12 on minimal Linux |
+| 5-8 | `apt-get install gcc libgmp-dev` | Install C compiler for fastecdsa |
+| 11 | `WORKDIR /app` | Set working directory inside container |
+| 14-17 | `COPY requirements.txt` + `pip install` | Install dependencies (cached layer) |
+| 20-21 | `COPY main.py` + `COPY src/` | Copy source code |
+| 24 | `CMD ["python", "main.py"]` | Default command to run |
+
+### `docker-compose.yml`
+
+| Line | Code | What it does |
+|------|------|--------------|
+| 3 | `build: .` | Build using Dockerfile in current directory |
+| 4-5 | `env_file: .env` | Load API keys from .env file |
+| 6-7 | `stdin_open` + `tty` | Enable interactive terminal (type 'q' to quit) |
+| 8 | `restart: unless-stopped` | Auto-restart if bot crashes |
 
 ---
 
