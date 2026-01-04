@@ -314,7 +314,7 @@ class TradingBot:
                     await self._manage_position_risk()
 
                     # Cancel stale orders
-                    await self.order_manager.cancel_old_orders(max_age_minutes=15)
+                    await self.order_manager.cancel_old_orders()
 
                     # Execute strategies
                     for strategy in self.strategies:
