@@ -100,6 +100,7 @@ class TradingBot:
                 trading_client=self.trading_client,
                 market=self.config.trading.market,
                 spread_percentage=self.config.trading.spread_percentage,
+                order_max_age_minutes=self.config.trading.order_max_age_minutes,
             )
             
             self.risk_manager = RiskManager(

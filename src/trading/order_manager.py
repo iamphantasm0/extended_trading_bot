@@ -36,13 +36,15 @@ class OrderManager:
         spread_percentage: float = 0.1,
         quantity_precision: int = 3,
         price_precision: int = 2,
+        order_max_age_minutes: int = 15,
     ):
         self.trading_client = trading_client
         self.market = market
         self.spread_percentage = spread_percentage
         self.quantity_precision = quantity_precision
         self.price_precision = price_precision
-        
+        self.order_max_age_minutes = order_max_age_minutes
+
         # Stats tracking
         self.orders_placed = 0
         self.total_volume = Decimal("0")
@@ -127,16 +129,18 @@ class OrderManager:
             logger.error(f"Error placing order: {e}")
             return None
     
-    async def cancel_old_orders(self, max_age_minutes: int = 15) -> int:
+    async def cancel_old_orders(self, max_age_minutes: int = None) -> int:
         """
         Cancel orders older than specified age.
-        
+
         Args:
-            max_age_minutes: Maximum order age before cancellation
-            
+            max_age_minutes: Maximum order age before cancellation (uses config default if None)
+
         Returns:
             Number of orders cancelled
         """
+        if max_age_minutes is None:
+            max_age_minutes = self.order_max_age_minutes
         import time
         
         try:
