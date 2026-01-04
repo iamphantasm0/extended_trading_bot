@@ -50,9 +50,9 @@ extended_bot.log
 .DS_Store
 
 # Personal configuration files
-config.py
-my_config.py
-local_config.py
+# config.py
+# my_config.py
+# local_config.py
 
 # Backup files
 *.bak
