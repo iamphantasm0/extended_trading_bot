@@ -13,7 +13,7 @@ from typing import Optional
 
 from x10.perpetual.accounts import StarkPerpetualAccount
 from x10.perpetual.configuration import TESTNET_CONFIG, MAINNET_CONFIG
-from x10.perpetual.orders import OrderSide
+from x10.perpetual.orders import OrderSide, OrderTpslType
 from x10.perpetual.trading_client import PerpetualTradingClient
 
 from .config import BotConfig
@@ -85,6 +85,9 @@ class TradingBot:
             env_name = "Testnet" if self.config.api.use_testnet else "Mainnet"
             logger.info(f"[OK] Connected to Extended {env_name}")
             
+            # Set leverage for the market
+            await self._set_leverage_with_fallback()
+            
             # Initialize components
             self.market_data = MarketDataService(
                 trading_client=self.trading_client,
@@ -128,14 +131,48 @@ class TradingBot:
             response = await self.trading_client.account.get_balance()
             balance = response.data
             logger.info(f"Account Balance: ${balance.balance}")
-            logger.info(f"Available for Trade: ${balance.availableForTrade}")
+            logger.info(f"Available for Trade: ${balance.available_for_trade}")
             logger.info(f"Equity: ${balance.equity}")
 
-            if Decimal(balance.availableForTrade) < 100:
+            if Decimal(str(balance.available_for_trade)) < 100:
                 logger.warning("[WARN] Low balance! Available for trade < $100")
 
         except Exception as e:
             logger.error(f"Error checking balance: {e}")
+    
+    async def _set_leverage_with_fallback(self):
+        """Set leverage with fallback to lower values if the requested leverage is too high."""
+        target_leverage = self.config.risk.max_leverage
+        
+        # Try decreasing leverage values until one works
+        leverage_options = [target_leverage]
+        if target_leverage > 20:
+            leverage_options.extend([20, 15, 10, 5])
+        elif target_leverage > 10:
+            leverage_options.extend([10, 5])
+        elif target_leverage > 5:
+            leverage_options.extend([5])
+        
+        for leverage in leverage_options:
+            try:
+                leverage_response = await self.trading_client.account.update_leverage(
+                    market_name=self.config.trading.market,
+                    leverage=str(leverage)
+                )
+                logger.info(f"[OK] Leverage set to {leverage}x for {self.config.trading.market}")
+                # Update config with actual leverage used
+                self.config.risk.max_leverage = leverage
+                return
+            except Exception as e:
+                error_msg = str(e).lower()
+                if "leverage exceeds max leverage" in error_msg or "code 1050" in error_msg:
+                    logger.warning(f"Leverage {leverage}x not allowed, trying lower value...")
+                    continue
+                else:
+                    logger.error(f"Failed to set leverage {leverage}x: {e}")
+                    break
+        
+        logger.warning(f"Could not set leverage to desired value of {target_leverage}x, using fallback logic")
     
     async def _manage_position_risk(self) -> bool:
         """
@@ -238,6 +275,44 @@ class TradingBot:
             aggressive=(signal.strength > 0.7),
         )
 
+        # Calculate TP/SL prices from config percentages
+        # Only for directional trades (not volume generation) when opening new position
+        take_profit_price = None
+        stop_loss_price = None
+        
+        # Determine if TP/SL should be applied based on strategy type and config
+        should_apply_tp_sl = False
+        
+        if strategy.name == "VolumeGeneration":
+            # For volume generation, check the config switch
+            should_apply_tp_sl = self.config.strategy.volume_generation_with_tp_sl and not self.position_manager.has_position
+        else:
+            # For other strategies (like trend following), apply TP/SL if no existing position
+            should_apply_tp_sl = not self.position_manager.has_position
+        
+        if should_apply_tp_sl:
+            # Determine position side from signal
+            position_side = "LONG" if signal.is_buy else "SHORT"
+            
+            # Get percentages from config (loaded from .env)
+            tp_pct = Decimal(str(self.config.risk.take_profit_percentage))  # e.g., 3.0
+            sl_pct = Decimal(str(self.config.risk.stop_loss_percentage))    # e.g., 2.0
+            leverage = self.config.risk.max_leverage
+            
+            # Calculate actual TP/SL prices using percentages and leverage
+            take_profit_price, stop_loss_price = self.order_manager.calculate_tp_sl_prices(
+                entry_price=price,
+                side=position_side,
+                take_profit_pct=tp_pct,  # From .env via config
+                stop_loss_pct=sl_pct,    # From .env via config
+                leverage=leverage,       # Consider leverage in calculation
+            )
+            
+            logger.info(
+                f"TP/SL from config: TP={self.config.risk.take_profit_percentage}%, "
+                f"SL={self.config.risk.stop_loss_percentage}%, Leverage={leverage}x"
+            )
+
         logger.info(f"Strategy '{strategy.name}': {signal.reason}")
 
         await self.order_manager.place_order(
@@ -246,6 +321,9 @@ class TradingBot:
             price=price,
             post_only=self.config.trading.use_maker_orders,
             expire_minutes=60,
+            take_profit_price=take_profit_price,
+            stop_loss_price=stop_loss_price,
+            tp_sl_type=OrderTpslType.ORDER if (take_profit_price or stop_loss_price) else None,
         )
 
     async def _input_listener(self) -> None:

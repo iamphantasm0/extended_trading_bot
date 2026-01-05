@@ -11,7 +11,8 @@ from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from x10.perpetual.trading_client import PerpetualTradingClient
-    from x10.perpetual.orders import OrderSide
+    from x10.perpetual.orders import OrderSide, OrderTpslType
+    from x10.perpetual.order_object import OrderTpslTriggerParam
 
 from ..utils import get_logger
 
@@ -80,6 +81,71 @@ class OrderManager:
         
         return price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
     
+    def calculate_tp_sl_prices(
+        self,
+        entry_price: Decimal,
+        side: str,  # "LONG" or "SHORT"
+        take_profit_pct: Decimal,
+        stop_loss_pct: Decimal,
+        leverage: int = 10,  # Add leverage parameter
+    ) -> tuple[Decimal, Decimal]:
+        """
+        Calculate take-profit and stop-loss prices from percentages with leverage awareness.
+        
+        Args:
+            entry_price: Entry price of the position
+            side: "LONG" or "SHORT"
+            take_profit_pct: Take profit percentage (e.g., 3.0 for 3%)
+            stop_loss_pct: Stop loss percentage (e.g., 2.0 for 2%)
+            leverage: Trading leverage (affects liquidation calculation)
+            
+        Returns:
+            Tuple of (take_profit_price, stop_loss_price)
+        """
+        if side == "LONG":
+            # For LONG: TP above entry, SL below entry
+            tp_price = entry_price * (Decimal("1") + take_profit_pct / Decimal("100"))
+            sl_price = entry_price * (Decimal("1") - stop_loss_pct / Decimal("100"))
+        else:  # SHORT
+            # For SHORT: TP below entry, SL above entry
+            tp_price = entry_price * (Decimal("1") - take_profit_pct / Decimal("100"))
+            sl_price = entry_price * (Decimal("1") + stop_loss_pct / Decimal("100"))
+        
+        # Round to price precision before liquidation checks
+        tp_price = tp_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+        sl_price = sl_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+        
+        # Calculate approximate liquidation price (simplified - actual depends on funding, fees, etc.)
+        liquidation_buffer = Decimal("0.5")  # 0.5% buffer to avoid liquidation
+        if side == "LONG":
+            # For LONG: liquidation happens when price drops
+            liquidation_price = entry_price * (Decimal("1") - Decimal("1") / Decimal(str(leverage)))
+            liquidation_price = liquidation_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+            # For LONG, stop loss should be below entry price, but not below liquidation price
+            safe_sl_price = liquidation_price + (liquidation_price * liquidation_buffer / Decimal("100"))
+            safe_sl_price = safe_sl_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+            # If calculated SL is below safe level, adjust it up
+            if sl_price < safe_sl_price:
+                logger.warning(f"Adjusted stop loss from {sl_price} to {safe_sl_price} to avoid liquidation")
+                sl_price = safe_sl_price
+        else:  # SHORT
+            # For SHORT: liquidation happens when price rises
+            liquidation_price = entry_price * (Decimal("1") + Decimal("1") / Decimal(str(leverage)))
+            liquidation_price = liquidation_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+            # For SHORT, stop loss should be above entry price, but not above liquidation price
+            safe_sl_price = liquidation_price - (liquidation_price * liquidation_buffer / Decimal("100"))
+            safe_sl_price = safe_sl_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+            # If calculated SL is above liquidation level, adjust it down
+            if sl_price > safe_sl_price:
+                logger.warning(f"Adjusted stop loss from {sl_price} to {safe_sl_price} to avoid liquidation")
+                sl_price = safe_sl_price
+        
+        # Round to price precision
+        tp_price = tp_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+        sl_price = sl_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+        
+        return tp_price, sl_price
+    
     async def place_order(
         self,
         side: "OrderSide",
@@ -88,9 +154,12 @@ class OrderManager:
         post_only: bool = True,
         reduce_only: bool = False,
         expire_minutes: int = 60,
+        take_profit_price: Optional[Decimal] = None,
+        stop_loss_price: Optional[Decimal] = None,
+        tp_sl_type: Optional["OrderTpslType"] = None,
     ) -> Optional[object]:
         """
-        Place an order on the exchange.
+        Place an order on the exchange with optional TP/SL.
         
         Args:
             side: BUY or SELL
@@ -99,6 +168,9 @@ class OrderManager:
             post_only: Only place as maker order
             reduce_only: Only reduce existing position
             expire_minutes: Order expiration time in minutes
+            take_profit_price: Take profit trigger price (optional)
+            stop_loss_price: Stop loss trigger price (optional)
+            tp_sl_type: OrderTpslType.ORDER or OrderTpslType.POSITION (defaults to POSITION if TP/SL provided)
             
         Returns:
             Order object if successful, None otherwise
@@ -108,6 +180,40 @@ class OrderManager:
             
             logger.info(f"Placing order: {side.name} {size} {self.market} @ ${price}")
             
+            # Prepare TP/SL parameters if provided
+            take_profit_param = None
+            stop_loss_param = None
+            final_tp_sl_type = tp_sl_type
+            
+            if take_profit_price or stop_loss_price:
+                # Import here to avoid circular imports
+                from x10.perpetual.orders import OrderTpslType
+                from x10.perpetual.order_object import OrderTpslTriggerParam
+                
+                # Default to ORDER type if not specified (POSITION type is not supported)
+                if final_tp_sl_type is None:
+                    final_tp_sl_type = OrderTpslType.ORDER
+                
+                if take_profit_price:
+                    # Create take profit trigger parameter
+                    take_profit_param = OrderTpslTriggerParam(
+                        trigger_price=take_profit_price,
+                        trigger_price_type="LAST",  # Trigger on last traded price
+                        price=take_profit_price,  # Execution price when triggered
+                        price_type="LIMIT",  # Use limit order when triggered
+                    )
+                    logger.info(f"  Take Profit: ${take_profit_price}")
+                
+                if stop_loss_price:
+                    # Create stop loss trigger parameter
+                    stop_loss_param = OrderTpslTriggerParam(
+                        trigger_price=stop_loss_price,
+                        trigger_price_type="LAST",
+                        price=stop_loss_price,
+                        price_type="LIMIT",
+                    )
+                    logger.info(f"  Stop Loss: ${stop_loss_price}")
+            
             response = await self.trading_client.place_order(
                 market_name=self.market,
                 amount_of_synthetic=size,
@@ -116,6 +222,9 @@ class OrderManager:
                 reduce_only=reduce_only,
                 post_only=post_only,
                 expire_time=expire_time,
+                tp_sl_type=final_tp_sl_type,
+                take_profit=take_profit_param,
+                stop_loss=stop_loss_param,
             )
             
             order = response.data
@@ -123,6 +232,8 @@ class OrderManager:
             self.total_volume += size * price
             
             logger.info(f"[OK] Order placed: ID {order.id}")
+            if take_profit_param or stop_loss_param:
+                logger.info("  Native TP/SL attached to order")
             return order
             
         except Exception as e:

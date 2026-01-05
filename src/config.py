@@ -51,6 +51,7 @@ class StrategyConfig:
     enable_trend_following: bool = True
     enable_mean_reversion: bool = True
     enable_volume_generation: bool = True
+    volume_generation_with_tp_sl: bool = False
 
 
 @dataclass
@@ -107,6 +108,7 @@ class BotConfig:
             enable_trend_following=os.getenv("ENABLE_TREND_FOLLOWING", "true").lower() == "true",
             enable_mean_reversion=os.getenv("ENABLE_MEAN_REVERSION", "true").lower() == "true",
             enable_volume_generation=os.getenv("ENABLE_VOLUME_GENERATION", "true").lower() == "true",
+            volume_generation_with_tp_sl=os.getenv("VOLUME_GENERATION_WITH_TP_SL", "false").lower() == "true",
         )
         
         return cls(api=api, trading=trading, risk=risk, strategy=strategy)
