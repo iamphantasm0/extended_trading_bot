@@ -33,6 +33,7 @@ class TradingConfig:
     volume_target_per_hour: float = 10000.0
     spread_percentage: float = 0.1
     order_max_age_minutes: int = 15
+    use_maker_orders: bool = True
 
 
 @dataclass
@@ -92,6 +93,7 @@ class BotConfig:
             volume_target_per_hour=float(os.getenv("VOLUME_TARGET_PER_HOUR", "10000")),
             spread_percentage=float(os.getenv("SPREAD_PERCENTAGE", "0.1")),
             order_max_age_minutes=int(os.getenv("ORDER_MAX_AGE_MINUTES", "15")),
+            use_maker_orders=os.getenv("USE_MAKER_ORDERS", "true").lower() == "true",
         )
         
         risk = RiskConfig(
@@ -104,6 +106,7 @@ class BotConfig:
         strategy = StrategyConfig(
             enable_trend_following=os.getenv("ENABLE_TREND_FOLLOWING", "true").lower() == "true",
             enable_mean_reversion=os.getenv("ENABLE_MEAN_REVERSION", "true").lower() == "true",
+            enable_volume_generation=os.getenv("ENABLE_VOLUME_GENERATION", "true").lower() == "true",
         )
         
         return cls(api=api, trading=trading, risk=risk, strategy=strategy)

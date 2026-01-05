@@ -244,7 +244,7 @@ class TradingBot:
             side=signal.to_order_side(),
             size=size,
             price=price,
-            post_only=True,
+            post_only=self.config.trading.use_maker_orders,
             expire_minutes=60,
         )
 
