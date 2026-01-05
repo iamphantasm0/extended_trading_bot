@@ -1,0 +1,563 @@
+Get open orders
+HTTP Request
+GET /api/v1/user/orders?market={market}&type={type}&side={side}
+
+Get all open orders for the authenticated sub-account. Optionally, the request can be filtered by a specific market or order type (limit, conditional, tpsl or twap).
+
+Open orders correspond to the following order statuses from the list below: new, partially filled, untriggered.
+
+To request data for several markets, use the following format: GET /api/v1/user/orders?market=market1&market2.
+
+Order statuses
+Status	Description
+NEW	Order in the order book, unfilled.
+PARTIALLY_FILLED	Order in the order book, partially filled.
+FILLED	Order fully filled.
+UNTRIGGERED	Conditional order waiting for the trigger price.
+CANCELLED	Order cancelled.
+REJECTED	Order rejected.
+EXPIRED	Order expired.
+TRIGGERED	Technical status, transition from UNTRIGGERED to NEW.
+Order status reasons (when cancelled or rejected)
+Reason	Description
+NONE	Order was accepted.
+UNKNOWN	Technical status reason.
+UNKNOWN_MARKET	Market does not exist.
+DISABLED_MARKET	Market is not active.
+NOT_ENOUGH_FUNDS	Insufficient balance to create order.
+NO_LIQUIDITY	Not enough liquidity in the market to execute the order.
+INVALID_FEE	Fee specified in the create order request is invalid.
+INVALID_QTY	Quantity specified is invalid.
+INVALID_PRICE	Price specified is invalid.
+INVALID_VALUE	Order exceeds the maximum value.
+UNKNOWN_ACCOUNT	Account does not exist.
+SELF_TRADE_PROTECTION	Order cancelled to prevent self-trading.
+POST_ONLY_FAILED	Order could not be posted as a post-only order.
+REDUCE_ONLY_FAILED	Reduce-only order failed due to position size conflict.
+INVALID_EXPIRE_TIME	Expiration time specified is invalid.
+POSITION_TPSL_CONFLICT	TPSL order for the entire position already exists.
+INVALID_LEVERAGE	Leverage specified is invalid.
+PREV_ORDER_NOT_FOUND	The order to be replaced does not exist.
+PREV_ORDER_TRIGGERED	The order to be replaced has been triggered and cannot be replaced.
+TPSL_OTHER_SIDE_FILLED	The opposite side of a TP/SL order has been filled.
+PREV_ORDER_CONFLICT	Conflict with an existing order during replacement.
+ORDER_REPLACED	Order has been replaced by another order.
+POST_ONLY_MODE	Exchange is in post-only mode, only post-only orders are allowed.
+REDUCE_ONLY_MODE	Exchange is in reduce-only mode, only reduce-only orders are allowed.
+TRADING_OFF_MODE	Trading is currently disabled.
+NEGATIVE_EQUITY	Account has negative equity.
+ACCOUNT_LIQUIDATION	Account is under liquidation.
+Query Parameters
+Parameter	Required	Type	Description
+market	no	string	List of names of the requested markets.
+type	no	string	Order type. Can be LIMIT, CONDITIONAL, TPSL or TWAP.
+side	no	string	Order side. Can be BUY or SELL.
+Response example:
+
+{
+  "status": "OK",
+  "data": [
+    {
+      "id": 1775511783722512384,
+      "accountId": 3017,
+      "externalId": "2554612759479898620327573136214120486511160383028978112799136270841501275076",
+      "market": "ETH-USD",
+      "type": "LIMIT",
+      "side": "BUY",
+      "status": "PARTIALLY_FILLED",
+      "price": "3300",
+      "averagePrice": "3297.00",
+      "qty": "0.2",
+      "filledQty": "0.1",
+      "payedFee": "0.0120000000000000",
+      "trigger": {
+        "triggerPrice": "3300",
+        "triggerPriceType": "LAST",
+        "triggerPriceDirection": "UP",
+        "executionPriceType": "MARKET"
+      },
+      "takeProfit": {
+        "triggerPrice": "3500",
+        "triggerPriceType": "LAST",
+        "price": "3340",
+        "priceType": "MARKET"
+      },
+      "stopLoss": {
+        "triggerPrice": "2800",
+        "triggerPriceType": "LAST",
+        "price": "2660",
+        "priceType": "MARKET"
+      },
+      "reduceOnly": false,
+      "postOnly": false,
+      "createdTime": 1701563440000,
+      "updatedTime": 1701563440000,
+      "timeInForce": "IOC",
+      "expireTime": 1712754771819
+    }
+  ]
+}
+Response
+Parameter	Required	Type	Description
+status	yes	string	Can be OK or ERROR.
+data[].id	yes	number	Order ID assigned by Extended.
+data[].externalId	yes	string	Order ID assigned by user.
+data[].accountId	yes	number	Account ID.
+data[].market	yes	string	Market name.
+data[].status	yes	string	Order status.
+data[].statusReason	no	string	Reason for REJECTED or CANCELLED status.
+data[].type	yes	string	Order type. Can be LIMIT, CONDITIONAL, TPSL or TWAP.
+data[].side	yes	string	Order side. Can be BUY or SELL.
+data[].price	no	string	Worst accepted price in the collateral asset.
+data[].averagePrice	no	string	Actual filled price, empty if not filled.
+data[].qty	yes	string	Order size in base asset.
+data[].filledQty	no	string	Actual filled quantity in base asset.
+data[].payedFee	no	string	Paid fee.
+data[].reduceOnly	no	boolean	Whether the order is Reduce-only.
+data[].postOnly	no	boolean	Whether the order is Post-only.
+data[].trigger.triggerPrice	no	string	Trigger price for conditional orders.
+data[].trigger.triggerPriceType	no	string	Trigger price type. Can be LAST, MARK or INDEX.
+data[].trigger.triggerPriceDirection	no	string	Indicates whether the order should be triggered when the price is above or below the set trigger price. It can be UP (the order will be triggered when the price reaches or surpasses the set trigger price) or DOWN (the order will be triggered when the price reaches or drops below the set trigger price).
+data[].trigger.executionPriceType	no	string	Execution price type. Can be LIMIT or MARKET.
+data[].tpSlType	no	string	TPSL type determining TPSL order size. Can be ORDER or POSITION.
+data[].takeProfit.triggerPrice	no	string	Take Profit Trigger price.
+data[].takeProfit.triggerPriceType	no	string	Take Profit Trigger price type. Can be LAST, MARK or INDEX.
+data[].takeProfit.price	no	string	Take Profit order price.
+data[].takeProfit.priceType	no	string	Indicates whether the Take profit order should be executed as MARKET or LIMIT order.
+data[].stopLoss.triggerPrice	no	string	Stop loss Trigger price.
+data[].stopLoss.triggerPriceType	no	string	Stop Loss Trigger price type. Can be LAST, MARK or INDEX.
+data[].stopLoss.price	no	string	Stop loss order price.
+data[].stopLoss.priceType	no	string	Indicates whether the Stop loss order should be executed as MARKET or LIMIT order.
+data[].createdTime	yes	number	Timestamp (in epoch milliseconds) of order creation.
+data[].updatedTime	yes	number	Timestamp (in epoch milliseconds) of order update.
+data[].timeInForce	yes	string	Time-in-force. Can be GTT (Good till time) or IOC (Immediate or cancel).
+data[].expireTime	yes	number	Timestamp (in epoch milliseconds) when the order expires.
+Get orders history
+HTTP Request
+GET /api/v1/user/orders/history?market={market}&type={type}&side={side}&id={id}&externalId={externalId}
+
+Get orders history for the authenticated sub-account. Optionally, the request can be filtered by a specific market or order type (limit, market, conditional, tpsl or twap). Note: Scaled orders are represented as multiple individual limit orders in the system.
+
+Orders history corresponds to the following order statuses from the list below: filled, cancelled, rejected, expired.
+
+To request data for several markets, use the following format: GET /api/v1/user/orders/history?market=market1&market2.
+
+The endpoint returns a maximum of 10,000 records; pagination should be used to access records beyond this limit. The records for closed non-filled orders are available only for the past 7 days.
+
+Order statuses
+Status	Description
+NEW	Order in the order book, unfilled.
+PARTIALLY_FILLED	Order in the order book, partially filled.
+FILLED	Order fully filled.
+UNTRIGGERED	Conditional order waiting for the trigger price.
+CANCELLED	Order cancelled.
+REJECTED	Order rejected.
+EXPIRED	Order expired.
+TRIGGERED	Technical status, transition from UNTRIGGERED to NEW.
+Query Parameters
+Parameter	Required	Type	Description
+id	no	number	List of internal Ids of the requested orders.
+externalId	no	string[]	List of external Ids of the requested orders.
+market	no	string[]	List of names of the requested markets.
+type	no	string	Order type. Can be limit, market, conditional, tpsl or twap.
+side	no	string	Order side. Can be buy or sell.
+cursor	no	number	Determines the offset of the returned result. It represents the ID of the item after which you want to retrieve the next result. To get the next result page, you can use the cursor from the pagination section of the previous response.
+limit	no	number	Maximum number of items that should be returned.
+Response example:
+
+{
+  "status": "OK",
+  "data": [
+    {
+      "id": 1784963886257016832,
+      "externalId": "ExtId-1",
+      "accountId": 1,
+      "market": "BTC-USD",
+      "status": "FILLED",
+      "type": "LIMIT",
+      "side": "BUY",
+      "price": "39000",
+      "averagePrice": "39000",
+      "qty": "0.2",
+      "filledQty": "0.1",
+      "payedFee": "0.0120000000000000",
+      "reduceOnly": false,
+      "postOnly": false,
+      "trigger": {
+        "triggerPrice": "34000",
+        "triggerPriceType": "LAST",
+        "triggerPriceDirection": "UP",
+        "executionPriceType": "MARKET"
+      },
+      "tpslType": "ORDER",
+      "takeProfit": {
+        "triggerPrice": "34000",
+        "triggerPriceType": "LAST",
+        "price": "35000",
+        "priceType": "MARKET",
+        "starkExSignature": ""
+      },
+      "stopLoss": {
+        "triggerPrice": "34000",
+        "triggerPriceType": "LAST",
+        "price": "35000",
+        "priceType": "MARKET",
+        "starkExSignature": ""
+      },
+      "createdTime": 1701563440000,
+      "updatedTime": 1701563440000,
+      "timeInForce": "IOC",
+      "expireTime": 1706563440
+    }
+  ],
+  "pagination": {
+    "cursor": 1784963886257016832,
+    "count": 1
+  }
+}
+Response
+Parameter	Required	Type	Description
+status	yes	string	Can be OK or ERROR.
+data[].id	yes	number	Order ID assigned by Extended.
+data[].externalId	yes	string	Order ID assigned by user.
+data[].accountId	yes	number	Account ID.
+data[].market	yes	string	Market name.
+data[].status	yes	string	Order status.
+data[].statusReason	no	string	Reason for REJECTED or CANCELLED status.
+data[].type	yes	string	Order type. Can be LIMIT, MARKET, CONDITIONAL, TPSL or TWAP.
+data[].side	yes	string	Order side. Can be BUY or SELL.
+data[].price	no	string	Worst accepted price in the collateral asset.
+data[].averagePrice	no	string	Actual filled price, empty if not filled.
+data[].qty	yes	string	Order size in base asset.
+data[].filledQty	no	string	Actual filled quantity in base asset.
+data[].payedFee	no	string	Paid fee.
+data[].reduceOnly	no	boolean	Whether the order is Reduce-only.
+data[].postOnly	no	boolean	Whether the order is Post-only.
+data[].trigger.triggerPrice	no	string	Trigger price for conditional orders.
+data[].trigger.triggerPriceType	no	string	Trigger price type . Can be LAST, MARK or INDEX.
+data[].trigger.triggerPriceDirection	no	string	Indicates whether the order should be triggered when the price is above or below the set trigger price. It can be UP (the order will be triggered when the price reaches or surpasses the set trigger price) or DOWN (the order will be triggered when the price reaches or drops below the set trigger price).
+data[].trigger.executionPriceType	no	string	Execution price type. Can be LIMIT or MARKET.
+data[].tpSlType	no	string	TPSL type determining TPSL order size. Can be ORDER or POSITION.
+data[].takeProfit.triggerPrice	no	string	Take Profit Trigger price.
+data[].takeProfit.triggerPriceType	no	string	Take Profit Trigger price type. Can be LAST, MARK or INDEX.
+data[].takeProfit.price	no	string	Take Profit order price.
+data[].takeProfit.priceType	no	string	Indicates whether the Take profit order should be executed as MARKET or LIMIT order.
+data[].stopLoss.triggerPrice	no	string	Stop loss Trigger price.
+data[].stopLoss.triggerPriceType	no	string	Stop Loss Trigger price type. Can be LAST, MARK or INDEX.
+data[].stopLoss.price	no	string	Stop loss order price.
+data[].stopLoss.priceType	no	string	Indicates whether the Stop loss order should be executed as MARKET or LIMIT order.
+data[].createdTime	yes	number	Timestamp (in epoch milliseconds) of order creation.
+data[].updatedTime	yes	number	Timestamp (in epoch milliseconds) of order update.
+data[].timeInForce	yes	string	Time-in-force. Can be GTT (Good till time) or IOC (Immediate or cancel).
+data[].expireTime	yes	number	Timestamp (in epoch milliseconds) when the order expires.
+Get order by id
+HTTP Request
+GET /api/v1/user/orders/{id}
+
+Get order by id for the authenticated sub-account.
+
+Order statuses
+Status	Description
+NEW	Order in the order book, unfilled.
+PARTIALLY_FILLED	Order in the order book, partially filled.
+FILLED	Order fully filled.
+UNTRIGGERED	Conditional order waiting for the trigger price.
+CANCELLED	Order cancelled.
+REJECTED	Order rejected.
+EXPIRED	Order expired.
+TRIGGERED	Technical status, transition from UNTRIGGERED to NEW.
+URL Parameters
+Parameter	Required	Type	Description
+id	yes	number	Order to be retrieved, ID assigned by Extended.
+Response example:
+
+{
+  "status": "OK",
+  "data": {
+    "id": 1784963886257016832,
+    "externalId": "ExtId-1",
+    "accountId": 1,
+    "market": "BTC-USD",
+    "status": "FILLED",
+    "type": "LIMIT",
+    "side": "BUY",
+    "price": "39000",
+    "averagePrice": "39000",
+    "qty": "0.2",
+    "filledQty": "0.1",
+    "payedFee": "0.0120000000000000",
+    "reduceOnly": false,
+    "postOnly": false,
+    "trigger": {
+      "triggerPrice": "34000",
+      "triggerPriceType": "LAST",
+      "triggerPriceDirection": "UP",
+      "executionPriceType": "MARKET"
+    },
+    "tpslType": "ORDER",
+    "takeProfit": {
+      "triggerPrice": "34000",
+      "triggerPriceType": "LAST",
+      "price": "35000",
+      "priceType": "MARKET",
+      "starkExSignature": ""
+    },
+    "stopLoss": {
+      "triggerPrice": "34000",
+      "triggerPriceType": "LAST",
+      "price": "35000",
+      "priceType": "MARKET",
+      "starkExSignature": ""
+    },
+    "createdTime": 1701563440000,
+    "updatedTime": 1701563440000,
+    "timeInForce": "IOC",
+    "expireTime": 1706563440
+  }
+}
+Response
+Parameter	Required	Type	Description
+status	yes	string	Can be OK or ERROR.
+data.id	yes	number	Order ID assigned by Extended.
+data.externalId	yes	string	Order ID assigned by user.
+data.accountId	yes	number	Account ID.
+data.market	yes	string	Market name.
+data.status	yes	string	Order status.
+data.statusReason	no	string	Reason for REJECTED or CANCELLED status.
+data.type	yes	string	Order type. Can be LIMIT, MARKET, CONDITIONAL, TPSL or TWAP.
+data.side	yes	string	Order side. Can be BUY or SELL.
+data.price	no	string	Worst accepted price in the collateral asset.
+data.averagePrice	no	string	Actual filled price, empty if not filled.
+data.qty	yes	string	Order size in base asset.
+data.filledQty	no	string	Actual filled quantity in base asset.
+data.payedFee	no	string	Paid fee.
+data.reduceOnly	no	boolean	Whether the order is Reduce-only.
+data.postOnly	no	boolean	Whether the order is Post-only.
+data.trigger.triggerPrice	no	string	Trigger price for conditional orders.
+data.trigger.triggerPriceType	no	string	Trigger price type . Can be LAST, MARK or INDEX.
+data.trigger.triggerPriceDirection	no	string	Indicates whether the order should be triggered when the price is above or below the set trigger price. It can be UP (the order will be triggered when the price reaches or surpasses the set trigger price) or DOWN (the order will be triggered when the price reaches or drops below the set trigger price).
+data.trigger.executionPriceType	no	string	Execution price type. Can be LIMIT or MARKET.
+data.tpSlType	no	string	TPSL type determining TPSL order size. Can be ORDER or POSITION.
+data.takeProfit.triggerPrice	no	string	Take Profit Trigger price.
+data.takeProfit.triggerPriceType	no	string	Take Profit Trigger price type. Can be LAST, MARK or INDEX.
+data.takeProfit.price	no	string	Take Profit order price.
+data.takeProfit.priceType	no	string	Indicates whether the Take profit order should be executed as MARKET or LIMIT order.
+data.stopLoss.triggerPrice	no	string	Stop loss Trigger price.
+data.stopLoss.triggerPriceType	no	string	Stop Loss Trigger price type. Can be LAST, MARK or INDEX.
+data.stopLoss.price	no	string	Stop loss order price.
+data.stopLoss.priceType	no	string	Indicates whether the Stop loss order should be executed as MARKET or LIMIT order.
+data.createdTime	yes	number	Timestamp (in epoch milliseconds) of order creation.
+data.updatedTime	yes	number	Timestamp (in epoch milliseconds) of order update.
+data.timeInForce	yes	string	Time-in-force. Can be GTT (Good till time) or IOC (Immediate or cancel).
+data.expireTime	yes	number	Timestamp (in epoch milliseconds) when the order expires.
+Get orders by external id
+HTTP Request
+GET /api/v1/user/orders/external/{externalId}
+
+Get orders by external id for the authenticated sub-account.
+
+Order statuses
+Status	Description
+NEW	Order in the order book, unfilled.
+PARTIALLY_FILLED	Order in the order book, partially filled.
+FILLED	Order fully filled.
+UNTRIGGERED	Conditional order waiting for the trigger price.
+CANCELLED	Order cancelled.
+REJECTED	Order rejected.
+EXPIRED	Order expired.
+TRIGGERED	Technical status, transition from UNTRIGGERED to NEW.
+URL Parameters
+Parameter	Required	Type	Description
+externalId	yes	number	Order to be retrieved, ID assigned by user.
+Response example:
+
+{
+  "status": "OK",
+  "data": [
+    {
+      "id": 1784963886257016832,
+      "externalId": "ExtId-1",
+      "accountId": 1,
+      "market": "BTC-USD",
+      "status": "FILLED",
+      "type": "LIMIT",
+      "side": "BUY",
+      "price": "39000",
+      "averagePrice": "39000",
+      "qty": "0.2",
+      "filledQty": "0.1",
+      "payedFee": "0.0120000000000000",
+      "reduceOnly": false,
+      "postOnly": false,
+      "trigger": {
+        "triggerPrice": "34000",
+        "triggerPriceType": "LAST",
+        "triggerPriceDirection": "UP",
+        "executionPriceType": "MARKET"
+      },
+      "tpslType": "ORDER",
+      "takeProfit": {
+        "triggerPrice": "34000",
+        "triggerPriceType": "LAST",
+        "price": "35000",
+        "priceType": "MARKET",
+        "starkExSignature": ""
+      },
+      "stopLoss": {
+        "triggerPrice": "34000",
+        "triggerPriceType": "LAST",
+        "price": "35000",
+        "priceType": "MARKET",
+        "starkExSignature": ""
+      },
+      "createdTime": 1701563440000,
+      "updatedTime": 1701563440000,
+      "timeInForce": "IOC",
+      "expireTime": 1706563440
+    }
+  ]
+}
+Response
+Parameter	Required	Type	Description
+status	yes	string	Can be OK or ERROR.
+data[].id	yes	number	Order ID assigned by Extended.
+data[].externalId	yes	string	Order ID assigned by user.
+data[].accountId	yes	number	Account ID.
+data[].market	yes	string	Market name.
+data[].status	yes	string	Order status.
+data[].statusReason	no	string	Reason for REJECTED or CANCELLED status.
+data[].type	yes	string	Order type. Can be LIMIT, MARKET, CONDITIONAL, TPSL or TWAP.
+data[].side	yes	string	Order side. Can be BUY or SELL.
+data[].price	no	string	Worst accepted price in the collateral asset.
+data[].averagePrice	no	string	Actual filled price, empty if not filled.
+data[].qty	yes	string	Order size in base asset.
+data[].filledQty	no	string	Actual filled quantity in base asset.
+data[].payedFee	no	string	Paid fee.
+data[].reduceOnly	no	boolean	Whether the order is Reduce-only.
+data[].postOnly	no	boolean	Whether the order is Post-only.
+data[].trigger.triggerPrice	no	string	Trigger price for conditional orders.
+data[].trigger.triggerPriceType	no	string	Trigger price type . Can be LAST, MARK or INDEX.
+data[].trigger.triggerPriceDirection	no	string	Indicates whether the order should be triggered when the price is above or below the set trigger price. It can be UP (the order will be triggered when the price reaches or surpasses the set trigger price) or DOWN (the order will be triggered when the price reaches or drops below the set trigger price).
+data[].trigger.executionPriceType	no	string	Execution price type. Can be LIMIT or MARKET.
+data[].tpSlType	no	string	TPSL type determining TPSL order size. Can be ORDER or POSITION.
+data[].takeProfit.triggerPrice	no	string	Take Profit Trigger price.
+data[].takeProfit.triggerPriceType	no	string	Take Profit Trigger price type. Can be LAST, MARK or INDEX.
+data[].takeProfit.price	no	string	Take Profit order price.
+data[].takeProfit.priceType	no	string	Indicates whether the Take profit order should be executed as MARKET or LIMIT order.
+data[].stopLoss.triggerPrice	no	string	Stop loss Trigger price.
+data[].stopLoss.triggerPriceType	no	string	Stop Loss Trigger price type. Can be LAST, MARK or INDEX.
+data[].stopLoss.price	no	string	Stop loss order price.
+data[].stopLoss.priceType	no	string	Indicates whether the Stop loss order should be executed as MARKET or LIMIT order.
+data[].createdTime	yes	number	Timestamp (in epoch milliseconds) of order creation.
+data[].updatedTime	yes	number	Timestamp (in epoch milliseconds) of order update.
+data[].timeInForce	yes	string	Time-in-force. Can be GTT (Good till time) or IOC (Immediate or cancel).
+data[].expireTime	yes	number	Timestamp (in epoch milliseconds) when the order expires.
+Get trades
+HTTP Request
+GET /api/v1/user/trades?market={market}&type={type}&side={side}
+
+Get trades history for the authenticated sub-account. Optionally, the request can be filtered by a specific market, by trade type (trade, liquidation or deleverage) and side (buy or sell).
+
+To request data for several markets, use the following format: GET /api/v1/user/trades?market=market1&market2.
+
+The endpoint returns a maximum of 10,000 records; pagination should be used to access records beyond this limit.
+
+Query Parameters
+Parameter	Required	Type	Description
+market	no	string	List of names of the requested markets.
+type	no	string	Trade type. Can be trade, liquidation or deleverage.
+side	no	string	Order side. Can be buy or sell.
+Response example:
+
+{
+  "status": "OK",
+  "data": [
+    {
+      "id": 1784963886257016832,
+      "accountId": 3017,
+      "market": "BTC-USD",
+      "orderId": 9223372036854775808,
+      "externalId": "ext-1",
+      "side": "BUY",
+      "price": "58853.4000000000000000",
+      "qty": "0.0900000000000000",
+      "value": "5296.8060000000000000",
+      "fee": "0.0000000000000000",
+      "tradeType": "DELEVERAGE",
+      "createdTime": 1701563440000,
+      "isTaker": true
+    }
+  ],
+  "pagination": {
+    "cursor": 1784963886257016832,
+    "count": 1
+  }
+}
+Response
+Parameter	Required	Type	Description
+status	yes	string	Can be OK or ERROR.
+data[].id	yes	number	Trade ID assigned by Extended.
+data[].accountId	yes	number	Account ID.
+data[].market	yes	string	Market name.
+data[].orderId	yes	string	Order ID assigned by Extended.
+data[].externalOrderId	yes	string	Order ID assigned by user. Populated only on websocket stream.
+data[].side	yes	string	Order side. Can be BUY or SELL.
+data[].averagePrice	yes	string	Actual filled price.
+data[].filledQty	yes	string	Actual filled quantity in base asset.
+data[].value	yes	string	Actual filled absolute nominal value in collateral asset.
+data[].fee	yes	string	Paid fee.
+data[].isTaker	yes	boolean	Whether the trade was executed as a taker.
+data[].tradeType	yes	string	Trade type. Can be TRADE (for regular trades), LIQUIDATION (for liquidaton trades) or DELEVERAGE (for ADL trades).
+data[].createdTime	yes	number	Timestamp (in epoch milliseconds) when the trade happened.
+Get funding payments
+HTTP Request
+GET /api/v1/user/funding/history?market={market}&side={side}&fromTime={fromTime}
+
+Get funding payments history for the authenticated sub-account. Optionally, the request can be filtered by a specific market, by side (long or short) and from time as a start point.
+
+To request data for several markets, use the following format: GET /api/v1/user/funding/history?market=market1&market2.
+
+The endpoint returns a maximum of 10,000 records; pagination should be used to access records beyond this limit.
+
+Query Parameters
+Parameter	Required	Type	Description
+market	no	string	List of names of the requested markets.
+side	no	string	Position side. Can be long or short.
+fromTime	yes	number	Starting timestamp (in epoch milliseconds).
+Response example:
+
+{
+  "status": "OK",
+  "data": [
+    {
+      "id": 8341,
+      "accountId": 3137,
+      "market": "BNB-USD",
+      "positionId": 1821237954501148672,
+      "side": "LONG",
+      "size": "1.116",
+      "value": "560.77401888",
+      "markPrice": "502.48568",
+      "fundingFee": "0",
+      "fundingRate": "0",
+      "paidTime": 1723147241346
+    }
+  ],
+  "pagination": {
+    "cursor": 8341,
+    "count": 1
+  }
+}
+Response
+Parameter	Required	Type	Description
+status	yes	string	Can be OK or ERROR.
+data[].id	yes	number	Funding payment ID assigned by Extended.
+data[].accountId	yes	number	Account ID.
+data[].market	yes	string	Market name.
+data[].positionId	yes	number	Position ID assigned by Extended.
+data[].side	yes	string	Position side. Can be LONG or SHORT.
+data[].value	yes	string	Position value at funding payment time.
+data[].markPrice	yes	string	Mark price at funding payment time
+data[].fundingFee	yes	string	Funding payment size.
+data[].fundingRate	yes	string	Funding rate.
+data[].paidTime	yes	number	Timestamp (in epoch milliseconds) when the funding payment happened.

@@ -49,6 +49,9 @@ class OrderManager:
         # Stats tracking
         self.orders_placed = 0
         self.total_volume = Decimal("0")
+        self.filled_volume = Decimal("0")
+        self.cumulative_filled_volume = Decimal("0")
+        self.filled_orders_cache = {}  # Cache to track filled status of orders
     
     async def calculate_optimal_price(
         self,
@@ -176,6 +179,7 @@ class OrderManager:
             Order object if successful, None otherwise
         """
         try:
+            import time
             expire_time = datetime.now(timezone.utc) + timedelta(minutes=expire_minutes)
             
             logger.info(f"Placing order: {side.name} {size} {self.market} @ ${price}")
@@ -229,11 +233,21 @@ class OrderManager:
             
             order = response.data
             self.orders_placed += 1
-            self.total_volume += size * price
             
             logger.info(f"[OK] Order placed: ID {order.id}")
             if take_profit_param or stop_loss_param:
                 logger.info("  Native TP/SL attached to order")
+            
+            # Add order to cache with initial status
+            self.filled_orders_cache[order.id] = {
+                'size': size,
+                'price': price,
+                'filled_qty': Decimal('0'),
+                'average_price': Decimal('0'),
+                'status': 'NEW',
+                'created_time': time.time()
+            }
+            
             return order
             
         except Exception as e:
@@ -299,4 +313,140 @@ class OrderManager:
         except Exception as e:
             logger.error(f"Error canceling all orders: {e}")
             return False
+    
+    async def update_filled_volume(self):
+        """
+        Update filled volume by checking status of recent orders.
+        """
+        if not self.filled_orders_cache:
+            return
+        
+        try:
+            # Fetch open orders to check filled quantities
+            open_orders_response = await self.trading_client.account.get_open_orders()
+            
+            if open_orders_response and open_orders_response.data:
+                # Create a lookup map for quick access to open orders
+                open_orders_map = {}
+                for order in open_orders_response.data:
+                    open_orders_map[order.id] = order
+                
+                # Also fetch recent order history to get filled orders that are no longer open
+                history_response = await self.trading_client.account.get_orders_history(
+                    market_names=[self.market],
+                    limit=100
+                )
+                
+                history_map = {}
+                if history_response and history_response.data:
+                    for order in history_response.data:
+                        history_map[order.id] = order
+                
+                # Track new filled volume to add to cumulative
+                new_filled_volume = Decimal("0")
+                
+                for order_id, cached_order in self.filled_orders_cache.items():
+                    initial_filled_value = cached_order['filled_qty'] * cached_order['average_price']
+                    
+                    # Check if order is in open orders
+                    if order_id in open_orders_map:
+                        order_data = open_orders_map[order_id]
+                        filled_qty = getattr(order_data, 'filled_qty', Decimal('0')) or Decimal('0')
+                        average_price = getattr(order_data, 'average_price', Decimal('0')) or Decimal('0')
+                        
+                        # Update cached values
+                        cached_order['filled_qty'] = filled_qty
+                        cached_order['average_price'] = average_price
+                        cached_order['status'] = getattr(order_data, 'status', 'NEW')
+                        
+                        # Calculate filled value for this order
+                        current_filled_value = filled_qty * average_price
+                        
+                        # Add any newly filled volume to the new filled volume tracker
+                        if current_filled_value > initial_filled_value:
+                            new_filled_volume += (current_filled_value - initial_filled_value)
+                    # Check if order is in history (closed orders)
+                    elif order_id in history_map:
+                        order_data = history_map[order_id]
+                        filled_qty = getattr(order_data, 'filled_qty', Decimal('0')) or Decimal('0')
+                        average_price = getattr(order_data, 'average_price', Decimal('0')) or Decimal('0')
+                        
+                        # Update cached values
+                        cached_order['filled_qty'] = filled_qty
+                        cached_order['average_price'] = average_price
+                        cached_order['status'] = getattr(order_data, 'status', 'FILLED')
+                        
+                        # Calculate filled value for this order
+                        current_filled_value = filled_qty * average_price
+                        
+                        # Add any newly filled volume to the new filled volume tracker
+                        if current_filled_value > initial_filled_value:
+                            new_filled_volume += (current_filled_value - initial_filled_value)
+                    else:
+                        # Order not found in either open or history - it might be very old
+                        # Calculate filled value based on cached values
+                        current_filled_value = cached_order['filled_qty'] * cached_order['average_price']
+                        
+                        # Add any newly filled volume to the new filled volume tracker
+                        if current_filled_value > initial_filled_value:
+                            new_filled_volume += (current_filled_value - initial_filled_value)
+                
+                # Add newly filled volume to cumulative total
+                self.cumulative_filled_volume += new_filled_volume
+                
+                # Update the current filled volume (for currently filled but not yet cleared orders)
+                current_filled_total = Decimal("0")
+                for cached_order in self.filled_orders_cache.values():
+                    if cached_order['filled_qty'] > Decimal('0') and cached_order['average_price'] > Decimal('0'):
+                        current_filled_total += cached_order['filled_qty'] * cached_order['average_price']
+                self.filled_volume = current_filled_total
+                
+        except AttributeError as e:
+            logger.error(f"Attribute error fetching order status: {e}")
+        except Exception as e:
+            logger.error(f"Error updating filled volume: {e}")
+        
+        # Clean up old orders from cache to prevent memory issues
+        self.cleanup_old_orders()
+    
+    def cleanup_old_orders(self, max_age_minutes=None):
+        """
+        Clean up old orders from the cache that are no longer needed.
+        """
+        import time
+        current_time = time.time()
+        
+        # Use the same max age as order cancellation, default to config
+        if max_age_minutes is None:
+            max_age_minutes = self.order_max_age_minutes
+        
+        # Calculate max age in seconds
+        max_age_seconds = max_age_minutes * 60
+        
+        # Find orders to remove (fully filled orders or old cancelled orders)
+        orders_to_remove = []
+        for order_id, order_info in self.filled_orders_cache.items():
+            # Check if order is fully filled or cancelled and old
+            status = order_info.get('status', 'NEW')
+            filled_qty = order_info.get('filled_qty', Decimal('0'))
+            original_size = order_info.get('size', Decimal('0'))
+            created_time = order_info.get('created_time', current_time)
+            
+            # Calculate age in seconds
+            order_age_seconds = current_time - created_time
+            
+            # Remove if order is fully filled or cancelled/expired and older than max age
+            should_remove = (status in ['FILLED']) or (
+                status in ['CANCELLED', 'REJECTED', 'EXPIRED'] and 
+                order_age_seconds > max_age_seconds
+            )  # Unfilled cancelled/rejected/expired orders that are old
+            if should_remove:
+                orders_to_remove.append(order_id)
+        
+        # Remove the orders
+        for order_id in orders_to_remove:
+            del self.filled_orders_cache[order_id]
+        
+        if orders_to_remove:
+            logger.info(f"Cleaned up {len(orders_to_remove)} old orders from cache")
 

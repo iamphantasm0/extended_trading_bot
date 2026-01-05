@@ -398,9 +398,12 @@ class TradingBot:
                     for strategy in self.strategies:
                         await self._execute_strategy(strategy)
 
+                    # Update filled volume from order status
+                    await self.order_manager.update_filled_volume()
+                    
                     # Log stats
                     logger.info(f"Orders placed: {self.order_manager.orders_placed}")
-                    logger.info(f"Volume: ${self.order_manager.total_volume:.2f}")
+                    logger.info(f"Filled Volume: ${self.order_manager.cumulative_filled_volume:.2f}")
 
                     # Wait for next trade (or quit signal)
                     logger.info(f"Next trade in {delay:.0f} seconds...")
