@@ -1,9 +1,0 @@
-services:
-  bot:
-    build: .
-    env_file:
-      - .env
-    stdin_open: true   # allows 'q' to quit
-    tty: true          # interactive terminal
-    restart: unless-stopped
-
