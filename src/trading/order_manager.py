@@ -340,21 +340,21 @@ class OrderManager:
             except Exception as e:
                 logger.error(f"Error fetching open orders: {e}")
                 open_orders_map = {}
+            
+            # Also fetch recent order history to get filled orders that are no longer open
+            try:
+                history_response = await self.trading_client.account.get_orders_history(
+                    market_names=[self.market],
+                    limit=100
+                )
                 
-                # Also fetch recent order history to get filled orders that are no longer open
-                try:
-                    history_response = await self.trading_client.account.get_orders_history(
-                        market_names=[self.market],
-                        limit=100
-                    )
-                    
-                    history_map = {}
-                    if history_response and history_response.data:
-                        for order in history_response.data:
-                            history_map[order.id] = order
-                except Exception as e:
-                    logger.error(f"Error fetching order history: {e}")
-                    history_map = {}
+                history_map = {}
+                if history_response and history_response.data:
+                    for order in history_response.data:
+                        history_map[order.id] = order
+            except Exception as e:
+                logger.error(f"Error fetching order history: {e}")
+                history_map = {}
                 
                 # Track new filled volume to add to cumulative
                 new_filled_volume = Decimal("0")
