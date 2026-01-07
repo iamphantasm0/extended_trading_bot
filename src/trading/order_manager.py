@@ -252,8 +252,14 @@ class OrderManager:
             return order
             
         except Exception as e:
-            logger.error(f"Error placing order: {e}")
-            return None
+            error_msg = str(e).lower()
+            # If it's the specific balance error, we should raise it so the bot can handle it
+            if "order cost exceeds available balance" in error_msg or "code 1140" in error_msg:
+                logger.error(f"Error placing order: {e}")
+                raise  # Re-raise the exception for the bot to handle
+            else:
+                logger.error(f"Error placing order: {e}")
+                return None
     
     async def cancel_old_orders(self, max_age_minutes: int = None) -> int:
         """
