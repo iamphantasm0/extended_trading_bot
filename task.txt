@@ -1,0 +1,545 @@
+Task list for implementing native TP/SL orders (without volume generation exclusion):
+
+## Task List: Implement Native TP/SL Orders
+
+### Phase 1: Update OrderManager (`src/trading/order_manager.py`)
+
+- [ ] **Task 1.1**: Add imports for TP/SL types
+  - File: `src/trading/order_manager.py`
+  - Location: Lines 12-15 (in TYPE_CHECKING block)
+  - Action: Add `OrderTpslType` and `OrderTpslTriggerParam` to imports
+  - Why: Need SDK types for TP/SL parameters
+
+- [ ] **Task 1.2**: Create `calculate_tp_sl_prices()` helper method
+  - File: `src/trading/order_manager.py`
+  - Location: After line 81 (after `calculate_optimal_price()` method)
+  - Action: Add new method that converts percentage to absolute prices
+  - Why: Converts config percentages (e.g., 3.0%) to actual prices (e.g., $51,500)
+
+- [ ] **Task 1.3**: Update `place_order()` method signature
+  - File: `src/trading/order_manager.py`
+  - Location: Lines 83-91
+  - Action: Add optional parameters: `take_profit_price`, `stop_loss_price`, `tp_sl_type`
+  - Why: Allow TP/SL prices to be passed to order placement
+
+- [ ] **Task 1.4**: Update `place_order()` docstring
+  - File: `src/trading/order_manager.py`
+  - Location: Lines 92-104
+  - Action: Document new TP/SL parameters
+  - Why: Clear documentation for new functionality
+
+- [ ] **Task 1.5**: Implement TP/SL parameter construction
+  - File: `src/trading/order_manager.py`
+  - Location: Lines 106-119 (inside `place_order()` method)
+  - Action: Build `OrderTpslTriggerParam` objects when TP/SL prices provided
+  - Why: SDK requires specific parameter objects for TP/SL
+
+- [ ] **Task 1.6**: Pass TP/SL to SDK `place_order()` call
+  - File: `src/trading/order_manager.py`
+  - Location: Lines 111-119 (the `trading_client.place_order()` call)
+  - Action: Add `tp_sl_type`, `take_profit`, `stop_loss` parameters
+  - Why: Actually send TP/SL orders to exchange
+
+- [ ] **Task 1.7**: Add logging for TP/SL attachment
+  - File: `src/trading/order_manager.py`
+  - Location: After line 125 (after order placement success log)
+  - Action: Log when TP/SL is attached to order
+  - Why: Confirm TP/SL orders are being placed
+
+---
+
+### Phase 2: Update TradingBot (`src/bot.py`)
+
+- [ ] **Task 2.1**: Add `OrderTpslType` import
+  - File: `src/bot.py`
+  - Location: Line 16 (with other x10 imports)
+  - Action: Add `OrderTpslType` to imports from `x10.perpetual.orders`
+  - Why: Need enum value for `tp_sl_type` parameter
+
+- [ ] **Task 2.2**: Calculate TP/SL prices from config in `_execute_strategy()`
+  - File: `src/bot.py`
+  - Location: Lines 234-249 (in `_execute_strategy()` method)
+  - Action: 
+    - Get percentages from `self.config.risk.take_profit_percentage` and `stop_loss_percentage`
+    - Determine position side (LONG/SHORT) from signal
+    - Call `calculate_tp_sl_prices()` with entry price and percentages
+    - Store results in `take_profit_price` and `stop_loss_price` variables
+  - Why: Convert config percentages to actual prices before placing order
+
+- [ ] **Task 2.3**: Pass TP/SL prices to `place_order()` call
+  - File: `src/bot.py`
+  - Location: Lines 243-249 (the `order_manager.place_order()` call)
+  - Action: Add `take_profit_price`, `stop_loss_price`, and `tp_sl_type` parameters
+  - Why: Attach TP/SL to orders when placing them
+
+- [ ] **Task 2.4**: Add logging for TP/SL calculation
+  - File: `src/bot.py`
+  - Location: After calculating TP/SL prices (in `_execute_strategy()`)
+  - Action: Log the percentages used and calculated prices
+  - Why: Debugging and confirmation that TP/SL is being calculated correctly
+
+---
+
+### Phase 3: Configuration Verification
+
+- [ ] **Task 3.1**: Verify `.env` file has TP/SL variables
+  - File: `.env` (user's environment file)
+  - Action: Ensure `STOP_LOSS_PERCENTAGE` and `TAKE_PROFIT_PERCENTAGE` are set
+  - Example: `STOP_LOSS_PERCENTAGE=2.0` and `TAKE_PROFIT_PERCENTAGE=3.0`
+  - Why: These values flow through config to bot
+
+- [ ] **Task 3.2**: Verify config loading works
+  - File: `src/config.py`
+  - Location: Lines 99-100
+  - Action: Confirm these lines load from `.env` correctly
+  - Why: Ensure percentages are being read properly
+
+---
+
+### Phase 4: Testing & Validation
+
+- [ ] **Task 4.1**: Test on testnet with small orders
+  - Action: Run bot on testnet and verify TP/SL orders appear
+  - Check: Open orders/positions show TP/SL triggers
+  - Why: Verify implementation works before mainnet
+
+- [ ] **Task 4.2**: Verify TP/SL prices are correct
+  - Action: Check calculated prices match expected values
+  - Example: Entry $50,000, TP 3% = $51,500, SL 2% = $49,000
+  - Why: Ensure calculation logic is correct
+
+- [ ] **Task 4.3**: Test TP/SL trigger execution
+  - Action: Let price hit TP or SL level and verify order executes
+  - Why: Confirm exchange actually triggers TP/SL orders
+
+- [ ] **Task 4.4**: Check logs for TP/SL confirmation
+  - Action: Review bot logs to see "Native TP/SL attached to order" messages
+  - Why: Confirm code path is executing correctly
+
+---
+
+### Phase 5: Documentation & Cleanup
+
+- [ ] **Task 5.1**: Update code comments
+  - Action: Add comments explaining TP/SL flow and calculation
+  - Why: Future maintainability
+
+- [ ] **Task 5.2**: Update architecture documentation (optional)
+  - File: `ARCHITECTURE.md` or `CODEBASE_INDEX.md`
+  - Action: Document native TP/SL implementation
+  - Why: Keep documentation up to date
+
+---
+
+## Implementation Order
+
+1. Phase 1: Update OrderManager (Tasks 1.1-1.7) — Core functionality
+2. Phase 2: Update TradingBot (Tasks 2.1-2.4) — Integration
+3. Phase 3: Configuration (Tasks 3.1-3.2) — Verify setup
+4. Phase 4: Testing (Tasks 4.1-4.4) — Validate
+5. Phase 5: Documentation (Tasks 5.1-5.2) — Polish
+
+## Critical Path
+
+Must-do tasks for basic functionality:
+- Tasks 1.1, 1.2, 1.3, 1.5, 1.6 (OrderManager)
+- Tasks 2.1, 2.2, 2.3 (TradingBot)
+
+## Notes
+
+- No volume generation exclusion: TP/SL will be calculated for all strategies (if desired, add filtering later).
+- Position check removed: TP/SL calculated whenever requested (adjust filtering as needed).
+- Percentages flow: `.env` → `config.py` → `bot.py` → `order_manager.py` → SDK.
+
+This task list covers the implementation without volume generation exclusion. Should I proceed with implementing these changes?
+
+
+method
+Reviewing the relevant files to list the exact code changes needed:
+
+
+[2 tools called]
+
+
+All code changes needed to implement native TP/SL orders:
+
+## Complete Code Changes
+
+### File 1: `src/trading/order_manager.py`
+
+#### Change 1.1: Add imports (Lines 8-10, after existing imports)
+
+**Current code:**
+```python
+from decimal import Decimal
+from datetime import datetime, timedelta, timezone
+from typing import Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from x10.perpetual.trading_client import PerpetualTradingClient
+    from x10.perpetual.orders import OrderSide
+```
+
+**New code:**
+```python
+from decimal import Decimal
+from datetime import datetime, timedelta, timezone
+from typing import Optional, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from x10.perpetual.trading_client import PerpetualTradingClient
+    from x10.perpetual.orders import OrderSide, OrderTpslType
+    from x10.perpetual.order_object import OrderTpslTriggerParam
+```
+
+**Why:** Imports for TP/SL types from the SDK.
+
+---
+
+#### Change 1.2: Add `calculate_tp_sl_prices` method (After `calculate_optimal_price`, around line 81)
+
+**Location:** Insert after line 81 (after `calculate_optimal_price` method ends)
+
+**New code:**
+```python
+    def calculate_tp_sl_prices(
+        self,
+        entry_price: Decimal,
+        side: str,  # "LONG" or "SHORT"
+        take_profit_pct: Decimal,
+        stop_loss_pct: Decimal,
+    ) -> tuple[Decimal, Decimal]:
+        """
+        Calculate take-profit and stop-loss prices from percentages.
+        
+        Args:
+            entry_price: Entry price of the position
+            side: "LONG" or "SHORT"
+            take_profit_pct: Take profit percentage (e.g., 3.0 for 3%)
+            stop_loss_pct: Stop loss percentage (e.g., 2.0 for 2%)
+            
+        Returns:
+            Tuple of (take_profit_price, stop_loss_price)
+        """
+        if side == "LONG":
+            # For LONG: TP above entry, SL below entry
+            tp_price = entry_price * (Decimal("1") + take_profit_pct / Decimal("100"))
+            sl_price = entry_price * (Decimal("1") - stop_loss_pct / Decimal("100"))
+        else:  # SHORT
+            # For SHORT: TP below entry, SL above entry
+            tp_price = entry_price * (Decimal("1") - take_profit_pct / Decimal("100"))
+            sl_price = entry_price * (Decimal("1") + stop_loss_pct / Decimal("100"))
+        
+        # Round to price precision
+        tp_price = tp_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+        sl_price = sl_price.quantize(Decimal(f"0.{'0' * self.price_precision}"))
+        
+        return tp_price, sl_price
+```
+
+**Why:** Converts percentage-based TP/SL from config to absolute prices.
+
+---
+
+#### Change 1.3: Modify `place_order` method signature (Line 83-91)
+
+**Current code:**
+```python
+    async def place_order(
+        self,
+        side: "OrderSide",
+        size: Decimal,
+        price: Decimal,
+        post_only: bool = True,
+        reduce_only: bool = False,
+        expire_minutes: int = 60,
+    ) -> Optional[object]:
+```
+
+**New code:**
+```python
+    async def place_order(
+        self,
+        side: "OrderSide",
+        size: Decimal,
+        price: Decimal,
+        post_only: bool = True,
+        reduce_only: bool = False,
+        expire_minutes: int = 60,
+        take_profit_price: Optional[Decimal] = None,
+        stop_loss_price: Optional[Decimal] = None,
+        tp_sl_type: Optional["OrderTpslType"] = None,
+    ) -> Optional[object]:
+```
+
+**Why:** Adds optional TP/SL parameters.
+
+---
+
+#### Change 1.4: Update `place_order` docstring (Lines 92-104)
+
+**Current code:**
+```python
+        """
+        Place an order on the exchange.
+        
+        Args:
+            side: BUY or SELL
+            size: Order size
+            price: Order price
+            post_only: Only place as maker order
+            reduce_only: Only reduce existing position
+            expire_minutes: Order expiration time in minutes
+            
+        Returns:
+            Order object if successful, None otherwise
+        """
+```
+
+**New code:**
+```python
+        """
+        Place an order on the exchange with optional TP/SL.
+        
+        Args:
+            side: BUY or SELL
+            size: Order size
+            price: Order price
+            post_only: Only place as maker order
+            reduce_only: Only reduce existing position
+            expire_minutes: Order expiration time in minutes
+            take_profit_price: Take profit trigger price (optional)
+            stop_loss_price: Stop loss trigger price (optional)
+            tp_sl_type: OrderTpslType.ORDER or OrderTpslType.POSITION (defaults to POSITION if TP/SL provided)
+            
+        Returns:
+            Order object if successful, None otherwise
+        """
+```
+
+**Why:** Documents the new parameters.
+
+---
+
+#### Change 1.5: Modify `place_order` implementation (Lines 106-119)
+
+**Current code:**
+```python
+        try:
+            expire_time = datetime.now(timezone.utc) + timedelta(minutes=expire_minutes)
+            
+            logger.info(f"Placing order: {side.name} {size} {self.market} @ ${price}")
+            
+            response = await self.trading_client.place_order(
+                market_name=self.market,
+                amount_of_synthetic=size,
+                price=price,
+                side=side,
+                reduce_only=reduce_only,
+                post_only=post_only,
+                expire_time=expire_time,
+            )
+```
+
+**New code:**
+```python
+        try:
+            expire_time = datetime.now(timezone.utc) + timedelta(minutes=expire_minutes)
+            
+            logger.info(f"Placing order: {side.name} {size} {self.market} @ ${price}")
+            
+            # Prepare TP/SL parameters if provided
+            take_profit_param = None
+            stop_loss_param = None
+            final_tp_sl_type = tp_sl_type
+            
+            if take_profit_price or stop_loss_price:
+                # Import here to avoid circular imports
+                from x10.perpetual.orders import OrderTpslType
+                from x10.perpetual.order_object import OrderTpslTriggerParam
+                
+                # Default to POSITION type if not specified
+                if final_tp_sl_type is None:
+                    final_tp_sl_type = OrderTpslType.POSITION
+                
+                if take_profit_price:
+                    # Create take profit trigger parameter
+                    take_profit_param = OrderTpslTriggerParam(
+                        trigger_price=take_profit_price,
+                        trigger_price_type="LAST",  # Trigger on last traded price
+                        price=take_profit_price,  # Execution price when triggered
+                        price_type="LIMIT",  # Use limit order when triggered
+                    )
+                    logger.info(f"  Take Profit: ${take_profit_price}")
+                
+                if stop_loss_price:
+                    # Create stop loss trigger parameter
+                    stop_loss_param = OrderTpslTriggerParam(
+                        trigger_price=stop_loss_price,
+                        trigger_price_type="LAST",
+                        price=stop_loss_price,
+                        price_type="LIMIT",
+                    )
+                    logger.info(f"  Stop Loss: ${stop_loss_price}")
+            
+            response = await self.trading_client.place_order(
+                market_name=self.market,
+                amount_of_synthetic=size,
+                price=price,
+                side=side,
+                reduce_only=reduce_only,
+                post_only=post_only,
+                expire_time=expire_time,
+                tp_sl_type=final_tp_sl_type,
+                take_profit=take_profit_param,
+                stop_loss=stop_loss_param,
+            )
+```
+
+**Why:** Constructs TP/SL parameters and passes them to the SDK.
+
+---
+
+#### Change 1.6: Update logging after order placement (Line 125)
+
+**Current code:**
+```python
+            logger.info(f"[OK] Order placed: ID {order.id}")
+            return order
+```
+
+**New code:**
+```python
+            logger.info(f"[OK] Order placed: ID {order.id}")
+            if take_profit_param or stop_loss_param:
+                logger.info("  ✓ Native TP/SL attached to order")
+            return order
+```
+
+**Why:** Logs when TP/SL is attached.
+
+---
+
+### File 2: `src/bot.py`
+
+#### Change 2.1: Add imports (Line 16, after existing OrderSide import)
+
+**Current code:**
+```python
+from x10.perpetual.orders import OrderSide
+```
+
+**New code:**
+```python
+from x10.perpetual.orders import OrderSide, OrderTpslType
+```
+
+**Why:** Import for `OrderTpslType` enum.
+
+---
+
+#### Change 2.2: Modify `_execute_strategy` method (Lines 234-249)
+
+**Current code:**
+```python
+        # Calculate price
+        price = await self.order_manager.calculate_optimal_price(
+            side=signal.to_order_side(),
+            market_price=market_price,
+            aggressive=(signal.strength > 0.7),
+        )
+
+        logger.info(f"Strategy '{strategy.name}': {signal.reason}")
+
+        await self.order_manager.place_order(
+            side=signal.to_order_side(),
+            size=size,
+            price=price,
+            post_only=True,
+            expire_minutes=60,
+        )
+```
+
+**New code:**
+```python
+        # Calculate price
+        price = await self.order_manager.calculate_optimal_price(
+            side=signal.to_order_side(),
+            market_price=market_price,
+            aggressive=(signal.strength > 0.7),
+        )
+
+        # Calculate TP/SL prices from config percentages
+        # Only for directional trades (not volume generation) when opening new position
+        take_profit_price = None
+        stop_loss_price = None
+        
+        if strategy.name != "VolumeGeneration" and not self.position_manager.has_position:
+            # Determine position side from signal
+            position_side = "LONG" if signal.is_buy else "SHORT"
+            
+            # Get percentages from config (loaded from .env)
+            tp_pct = Decimal(str(self.config.risk.take_profit_percentage))  # e.g., 3.0
+            sl_pct = Decimal(str(self.config.risk.stop_loss_percentage))    # e.g., 2.0
+            
+            # Calculate actual TP/SL prices using percentages
+            take_profit_price, stop_loss_price = self.order_manager.calculate_tp_sl_prices(
+                entry_price=price,
+                side=position_side,
+                take_profit_pct=tp_pct,  # From .env via config
+                stop_loss_pct=sl_pct,    # From .env via config
+            )
+            
+            logger.info(
+                f"TP/SL from config: TP={self.config.risk.take_profit_percentage}%, "
+                f"SL={self.config.risk.stop_loss_percentage}%"
+            )
+
+        logger.info(f"Strategy '{strategy.name}': {signal.reason}")
+
+        await self.order_manager.place_order(
+            side=signal.to_order_side(),
+            size=size,
+            price=price,
+            post_only=True,
+            expire_minutes=60,
+            take_profit_price=take_profit_price,
+            stop_loss_price=stop_loss_price,
+            tp_sl_type=OrderTpslType.POSITION if (take_profit_price or stop_loss_price) else None,
+        )
+```
+
+**Why:** Calculates TP/SL prices from config percentages and passes them to `place_order`.
+
+---
+
+## Summary of Changes
+
+| File | Lines Changed | Type | Purpose |
+|------|--------------|------|---------|
+| `src/trading/order_manager.py` | 14 | Import | Add `OrderTpslType` and `OrderTpslTriggerParam` |
+| `src/trading/order_manager.py` | 83-82 | New method | Add `calculate_tp_sl_prices()` helper |
+| `src/trading/order_manager.py` | 83-91 | Signature | Add TP/SL parameters to `place_order()` |
+| `src/trading/order_manager.py` | 92-104 | Docstring | Document new parameters |
+| `src/trading/order_manager.py` | 106-119 | Implementation | Build TP/SL params and pass to SDK |
+| `src/trading/order_manager.py` | 125 | Logging | Log when TP/SL is attached |
+| `src/bot.py` | 16 | Import | Add `OrderTpslType` import |
+| `src/bot.py` | 234-249 | Logic | Calculate and pass TP/SL from config |
+
+## Configuration Flow
+
+1. `.env` → `STOP_LOSS_PERCENTAGE=2.0` and `TAKE_PROFIT_PERCENTAGE=3.0`
+2. `config.py` → Loads into `RiskConfig`
+3. `bot.py` → `self.config.risk.stop_loss_percentage` and `take_profit_percentage`
+4. `_execute_strategy()` → Converts percentages to prices
+5. `order_manager.place_order()` → Passes to SDK
+6. SDK → Native TP/SL orders on exchange
+
+## Important Notes
+
+1. Volume generation strategy: TP/SL is skipped (line checks `strategy.name != "VolumeGeneration"`).
+2. Only on new positions: TP/SL is only attached when opening a new position (`not self.position_manager.has_position`).
+3. Virtual risk checks remain: `_manage_position_risk()` stays as a backup.
+4. Test first: Verify `OrderTpslTriggerParam` constructor signature matches the SDK implementation.
+
+These changes enable native TP/SL orders using percentages from your `.env` file.

@@ -2,39 +2,70 @@
 
 An automated trading bot for Extended (formerly x10) perpetual DEX that generates trading volume while attempting to minimize losses or generate profits through smart order placement and position management.
 
-## ⚡ Quick Start
+## ⚡ Quick Start (Docker - Recommended)
 
-1. **Install Python 3.10+** from [python.org](https://www.python.org/downloads/)
+1. **Install Docker Desktop** from [docker.com](https://www.docker.com/products/docker-desktop/)
 
-2. **Install dependencies:**
+2. **Configure your credentials:**
+   ```bash
+   cp .env.template .env
+   # Edit .env with your API keys
+   ```
+
+3. **Run the bot:**
+   ```bash
+   docker compose up
+   ```
+
+4. **Stop the bot:** Press `Ctrl+C`
+
+### Docker Commands Reference
+
+| Command | What it does |
+|---------|--------------|
+| `docker compose up` | Start bot (watch logs in terminal, Ctrl+C to stop) |
+| `docker compose up -d` | Start bot in background (detached) |
+| `docker compose logs -f` | Watch live logs (when running with `-d`) |
+| `docker compose down` | Stop bot gracefully (sends SIGTERM) |
+| `docker compose up --build` | Rebuild after code/requirements changes |
+| `docker compose run --rm bot` | Interactive mode (`q` + Enter to quit works) |
+
+### Which command should I use?
+
+- **First time / watching:** `docker compose up` (logs visible, Ctrl+C to stop)
+- **Background operation:** `docker compose up -d` then `docker compose logs -f`
+- **Interactive mode:** `docker compose run --rm bot` (type `q` to quit)
+- **After code changes:** `docker compose up --build`
+
+> **Note:** First run builds the image (~2-3 min). After that, runs are instant (image is cached). The `--rm` flag removes the container after exit, not the image.
+
+---
+
+## 🐍 Alternative: Run with Python
+
+If you prefer running without Docker:
+
+1. **Install Python 3.12** from [python.org](https://www.python.org/downloads/)
+
+2. **Windows only:** Install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (required for dependencies)
+
+3. **Install dependencies:**
    ```bash
    pip install -r requirements.txt
    ```
 
-3. **Run the setup script (recommended):**
+4. **Configure credentials:**
    ```bash
-   python setup.py
-   ```
-   This will create your `.env` file and configure everything securely.
-
-   **OR manually:**
-   ```bash
-   # Copy template to .env
    cp .env.template .env
-   
-   # Edit .env and add your credentials
-   nano .env  # or use any text editor
-   ```
-
-4. **Test your connection:**
-   ```bash
-   python quickstart.py
+   # Edit .env with your API keys
    ```
 
 5. **Run the bot:**
    ```bash
-   python extended_trading_bot.py
+   python main.py
    ```
+
+6. **Stop the bot:** Type `q` + Enter, or `Ctrl+C`
 
 ## 🔒 Security First
 
@@ -49,7 +80,8 @@ Your API keys are **extremely sensitive**. This bot uses `.env` files to keep th
 
 ## 📚 Documentation
 
-- **[Complete Guide](GUIDE.md)** - Comprehensive guide covering everything from setup to advanced strategies
+- **[Architecture Guide](ARCHITECTURE.md)** - Detailed code breakdown, all settings, and customization
+- **[Security Guide](SECURITY.md)** - API key security best practices
 - **[API Documentation](https://api.docs.extended.exchange/)** - Extended API reference
 - **[Python SDK](https://github.com/x10xchange/python_sdk)** - Official Python SDK repository
 
@@ -75,26 +107,42 @@ Your API keys are **extremely sensitive**. This bot uses `.env` files to keep th
 
 ## ⚙️ Configuration
 
-Key parameters you can adjust:
+All settings are in your `.env` file. Key parameters:
 
-```python
+```env
+# Market to trade
+MARKET=BTC-USD
+
 # Volume Settings
-VOLUME_TARGET_PER_HOUR = 10000  # USD volume target
-MIN_TRADE_SIZE = 0.001           # Minimum trade size
-MAX_TRADE_SIZE = 0.01            # Maximum trade size
-TRADES_PER_HOUR = 20             # Trade frequency
+TRADES_PER_HOUR=20               # Trade frequency (higher = more volume)
+MIN_TRADE_SIZE=0.001             # Minimum trade size
+MAX_TRADE_SIZE=0.01              # Maximum trade size
 
 # Risk Management
-MAX_POSITION_SIZE = 0.1          # Max exposure
-STOP_LOSS_PERCENTAGE = 2.0       # Auto-exit at -2%
-TAKE_PROFIT_PERCENTAGE = 3.0     # Auto-exit at +3%
-MAX_LEVERAGE = 10                # Maximum leverage
+MAX_POSITION_SIZE=0.1            # Max position allowed
+MAX_LEVERAGE=10                  # Maximum leverage
+STOP_LOSS_PERCENTAGE=2.0         # Auto-exit at -2% loss
+TAKE_PROFIT_PERCENTAGE=3.0       # Auto-exit at +3% profit
 
-# Strategy
-SPREAD_PERCENTAGE = 0.1          # Order spread (0.1%)
-ENABLE_TREND_FOLLOWING = True    # Follow trends
-ENABLE_MEAN_REVERSION = True     # Trade reversals
+# Order Placement
+SPREAD_PERCENTAGE=0.1            # Distance from market price (0.1%)
+
+# Strategies
+ENABLE_TREND_FOLLOWING=true      # Follow price momentum
+ENABLE_MEAN_REVERSION=true       # Trade reversals
 ```
+
+### Volume Targeting Examples
+
+| Balance | Leverage | Suggested Settings | Expected Volume/Hour |
+|---------|----------|-------------------|---------------------|
+| $8 | 50x | `TRADES_PER_HOUR=120`, `MIN_TRADE_SIZE=1`, `MAX_TRADE_SIZE=2` | ~$2,000 |
+| $25 | 50x | `TRADES_PER_HOUR=140`, `MIN_TRADE_SIZE=2`, `MAX_TRADE_SIZE=5` | ~$5,000 |
+| $100 | 10x | `TRADES_PER_HOUR=140`, `MIN_TRADE_SIZE=3`, `MAX_TRADE_SIZE=8` | ~$10,000 |
+
+**Note:** Actual volume depends on order fill rate. Tighter `SPREAD_PERCENTAGE` (e.g., 0.03-0.05) = more fills but slightly more risk.
+
+See **[ARCHITECTURE.md](ARCHITECTURE.md)** for detailed code breakdown and all available settings.
 
 ## 📊 What It Does
 
@@ -126,63 +174,98 @@ ENABLE_MEAN_REVERSION = True     # Trade reversals
 - **Monitor regularly** - Don't leave unattended for long periods
 - **Start small** - Use minimum sizes until comfortable
 
-## 🛠️ File Structure
+## 🛠️ Project Structure
 
 ```
 .
+├── main.py                    # Entry point
+├── Dockerfile                 # Docker build instructions
+├── docker-compose.yml         # Docker Compose config
+├── src/                       # Source code
+│   ├── bot.py                 # Bot coordinator
+│   ├── config.py              # Configuration
+│   ├── trading/               # Order & position management
+│   ├── risk/                  # Risk management
+│   ├── strategies/            # Trading strategies
+│   └── utils/                 # Utilities
+├── tests/                     # Unit tests
 ├── .env                       # YOUR CREDENTIALS (never commit!)
 ├── .env.template              # Template for .env file
-├── .gitignore                 # Protects sensitive files
-├── extended_trading_bot.py    # Main bot script
-├── quickstart.py              # Setup and testing script
-├── setup.py                   # Easy setup wizard
 ├── requirements.txt           # Python dependencies
-├── config_template.py         # Configuration reference
-├── GUIDE.md                   # Comprehensive user guide
-├── SECURITY.md                # Security best practices
+├── ARCHITECTURE.md            # Detailed code breakdown
 └── README.md                  # This file
 ```
 
 ## 🚀 Usage Examples
 
-### Basic Usage
-```bash
-# 1. Test your setup
-python quickstart.py
+### Docker (Recommended)
 
-# 2. Run the bot
-python extended_trading_bot.py
+```bash
+docker compose up              # Start bot
+docker compose up -d           # Start in background
+docker compose logs -f         # View logs
+docker compose down            # Stop bot
+docker compose up --build      # Rebuild after changes
+```
+
+### Python
+
+```bash
+python main.py
 ```
 
 ### Testing on Testnet
-```python
-# In extended_trading_bot.py, ensure:
-USE_TESTNET = True
+
+Set in your `.env` file:
+
+```
+USE_TESTNET=true
 ```
 
 ### Running on Mainnet
-```python
-# Only after thorough testing!
-USE_TESTNET = False
+
+Only after thorough testing! Set in `.env`:
+
+```
+USE_TESTNET=false
+```
+
+### Running Tests
+
+```bash
+pip install pytest pytest-asyncio
+pytest
 ```
 
 ## 📈 Adding Your Own Strategies
 
-The bot is designed to be easily extended. Find this section in the code:
+The bot uses a pluggable strategy system. Create a new strategy by extending the base class:
 
 ```python
-# 5. Occasionally place directional trades
-if random.random() < 0.3:  # 30% chance
-    # ADD YOUR STRATEGY HERE
-    side = random.choice([OrderSide.BUY, OrderSide.SELL])
-    await self.place_directional_trade(side, "Your strategy reason")
+from src.strategies.base import TradingStrategy, Signal, SignalType
+
+class MyStrategy(TradingStrategy):
+    def __init__(self):
+        super().__init__("MyCustomStrategy")
+
+    async def evaluate(self, market_price, position_side, position_size):
+        # Your logic here - return Signal or None
+        return Signal(
+            signal_type=SignalType.BUY,
+            strength=0.7,
+            reason="My custom signal"
+        )
+
+    def calculate_size(self, signal, available_balance, max_size):
+        # Return order size based on signal strength
+        return max_size * Decimal(str(signal.strength))
 ```
 
-Example strategies included in the guide:
-- Momentum/trend following
-- Mean reversion
-- Time-based trading
-- Technical indicator-based
+Then add it to `main.py` in the `create_strategies()` function.
+
+Built-in strategies:
+- **VolumeStrategy** - Random buy/sell for volume generation
+- **TrendFollowingStrategy** - Follows price momentum (buys uptrends, sells downtrends)
 
 ## 🔧 Troubleshooting
 
@@ -200,7 +283,7 @@ Example strategies included in the guide:
 - Reduce `TRADES_PER_HOUR`
 - Wait for rate limit to reset
 
-See the [Complete Guide](GUIDE.md) for more troubleshooting tips.
+See the [Architecture Guide](ARCHITECTURE.md) for more details.
 
 ## 📝 Logging
 
@@ -250,7 +333,7 @@ This software is provided "as is" without warranty of any kind. Use at your own 
 
 Need help? Check these resources:
 
-1. **[Complete Guide](GUIDE.md)** - Detailed documentation
+1. **[Architecture Guide](ARCHITECTURE.md)** - Detailed documentation
 2. **Extended Discord** - Community support
 3. **Log files** - Check `extended_bot.log` for errors
 4. **GitHub Issues** - Report bugs or request features
@@ -261,7 +344,7 @@ Need help? Check these resources:
 - [ ] Dependencies installed (`pip install -r requirements.txt`)
 - [ ] API credentials configured
 - [ ] Tested with `quickstart.py`
-- [ ] Read the [Complete Guide](GUIDE.md)
+- [ ] Read the [Architecture Guide](ARCHITECTURE.md)
 - [ ] Started on testnet
 - [ ] Configured risk parameters
 - [ ] Understand the fees and risks

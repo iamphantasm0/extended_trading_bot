@@ -1,8 +1,8 @@
 # Extended Trading Bot - Python Dependencies
 # Install with: pip install -r requirements.txt
 
-# Core trading SDK
-x10-python-trading>=0.1.0
+# Core trading SDK (Starknet version with correct API endpoints)
+x10-python-trading-starknet>=0.0.17
 
 # Environment variable management (for .env files)
 python-dotenv>=1.0.0
@@ -16,6 +16,10 @@ python-dotenv>=1.0.0
 # - random (built-in)
 # - time (built-in)
 # - typing (built-in)
+
+# Testing
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
 
 # Optional: For enhanced functionality (uncomment if you want to use them)
 # python-telegram-bot>=20.0  # For Telegram notifications
