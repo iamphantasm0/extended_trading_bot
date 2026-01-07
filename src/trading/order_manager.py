@@ -51,6 +51,7 @@ class OrderManager:
         self.total_volume = Decimal("0")
         self.filled_volume = Decimal("0")
         self.cumulative_filled_volume = Decimal("0")
+        self.total_filled_orders = 0  # Track total number of filled orders
         self.filled_orders_cache = {}  # Cache to track filled status of orders
     
     async def calculate_optimal_price(
@@ -323,30 +324,38 @@ class OrderManager:
         
         try:
             # Fetch open orders to check filled quantities
-            open_orders_response = await self.trading_client.account.get_open_orders()
-            
-            if open_orders_response and open_orders_response.data:
-                # Create a lookup map for quick access to open orders
+            try:
+                open_orders_response = await self.trading_client.account.get_open_orders()
+                
                 open_orders_map = {}
-                for order in open_orders_response.data:
-                    open_orders_map[order.id] = order
+                if open_orders_response and open_orders_response.data:
+                    for order in open_orders_response.data:
+                        open_orders_map[order.id] = order
+            except Exception as e:
+                logger.error(f"Error fetching open orders: {e}")
+                open_orders_map = {}
                 
                 # Also fetch recent order history to get filled orders that are no longer open
-                history_response = await self.trading_client.account.get_orders_history(
-                    market_names=[self.market],
-                    limit=100
-                )
-                
-                history_map = {}
-                if history_response and history_response.data:
-                    for order in history_response.data:
-                        history_map[order.id] = order
+                try:
+                    history_response = await self.trading_client.account.get_orders_history(
+                        market_names=[self.market],
+                        limit=100
+                    )
+                    
+                    history_map = {}
+                    if history_response and history_response.data:
+                        for order in history_response.data:
+                            history_map[order.id] = order
+                except Exception as e:
+                    logger.error(f"Error fetching order history: {e}")
+                    history_map = {}
                 
                 # Track new filled volume to add to cumulative
                 new_filled_volume = Decimal("0")
                 
                 for order_id, cached_order in self.filled_orders_cache.items():
                     initial_filled_value = cached_order['filled_qty'] * cached_order['average_price']
+                    initial_filled_qty = cached_order['filled_qty']
                     
                     # Check if order is in open orders
                     if order_id in open_orders_map:
@@ -365,6 +374,13 @@ class OrderManager:
                         # Add any newly filled volume to the new filled volume tracker
                         if current_filled_value > initial_filled_value:
                             new_filled_volume += (current_filled_value - initial_filled_value)
+                        
+                        # Increment filled orders counter if this order just became fully filled
+                        # (was not fully filled before, but is fully filled now)
+                        order_size = cached_order.get('size', Decimal('0'))
+                        if initial_filled_qty < order_size and filled_qty == order_size and filled_qty > Decimal('0'):
+                            self.total_filled_orders += 1
+                            logger.info(f"Order {order_id} fully filled: {filled_qty} @ ${average_price}")
                     # Check if order is in history (closed orders)
                     elif order_id in history_map:
                         order_data = history_map[order_id]
@@ -382,6 +398,13 @@ class OrderManager:
                         # Add any newly filled volume to the new filled volume tracker
                         if current_filled_value > initial_filled_value:
                             new_filled_volume += (current_filled_value - initial_filled_value)
+                        
+                        # Increment filled orders counter if this order just became fully filled
+                        # (was not fully filled before, but is fully filled now)
+                        order_size = cached_order.get('size', Decimal('0'))
+                        if initial_filled_qty < order_size and filled_qty == order_size and filled_qty > Decimal('0'):
+                            self.total_filled_orders += 1
+                            logger.info(f"Order {order_id} fully filled: {filled_qty} @ ${average_price}")
                     else:
                         # Order not found in either open or history - it might be very old
                         # Calculate filled value based on cached values

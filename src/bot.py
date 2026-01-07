@@ -43,6 +43,13 @@ class TradingBot:
         self.strategies = strategies
         self.is_running = False
         self.shutdown_event = asyncio.Event()
+        
+        # Runtime tracking
+        self.start_time = None
+        
+        # PnL tracking
+        self.initial_realised_pnl = Decimal("0")
+        self.initial_unrealised_pnl = Decimal("0")
 
         # Components (initialized in initialize())
         self.trading_client: Optional[PerpetualTradingClient] = None
@@ -249,10 +256,18 @@ class TradingBot:
         if not signal:
             return
 
+        # Get current balance to calculate available funds
+        try:
+            balance_response = await self.trading_client.account.get_balance()
+            available_balance = Decimal(str(balance_response.data.available_for_trade))
+        except Exception as e:
+            logger.error(f"Error fetching balance for size calculation: {e}")
+            available_balance = Decimal("0")  # Use 0 if unable to fetch balance
+        
         # Calculate size
         size = strategy.calculate_size(
             signal=signal,
-            available_balance=Decimal("1000"),  # TODO: get from balance
+            available_balance=available_balance,
             max_size=self.config.trading.max_trade_size,
         )
 
@@ -315,17 +330,91 @@ class TradingBot:
 
         logger.info(f"Strategy '{strategy.name}': {signal.reason}")
 
-        await self.order_manager.place_order(
-            side=signal.to_order_side(),
-            size=size,
-            price=price,
-            post_only=self.config.trading.use_maker_orders,
-            expire_minutes=60,
-            take_profit_price=take_profit_price,
-            stop_loss_price=stop_loss_price,
-            tp_sl_type=OrderTpslType.ORDER if (take_profit_price or stop_loss_price) else None,
-        )
+        # Attempt to place the order
+        try:
+            await self.order_manager.place_order(
+                side=signal.to_order_side(),
+                size=size,
+                price=price,
+                post_only=self.config.trading.use_maker_orders,
+                expire_minutes=60,
+                take_profit_price=take_profit_price,
+                stop_loss_price=stop_loss_price,
+                tp_sl_type=OrderTpslType.ORDER if (take_profit_price or stop_loss_price) else None,
+            )
+        except Exception as e:
+            error_msg = str(e).lower()
+            # Check if the error is due to position limit/exceeding available balance
+            if "order cost exceeds available balance" in error_msg or "code 1140" in error_msg:
+                logger.warning(f"Order placement failed due to position limit: {e}")
+                
+                # If position reduction is enabled, try to reduce position to free up margin
+                if self.config.strategy.enable_position_reduction_on_limit:
+                    logger.info("Attempting position reduction to free up margin...")
+                    await self._reduce_position_to_free_margin()
+                    
+                    # Retry the original order after reducing position
+                    try:
+                        await self.order_manager.place_order(
+                            side=signal.to_order_side(),
+                            size=size,
+                            price=price,
+                            post_only=self.config.trading.use_maker_orders,
+                            expire_minutes=60,
+                            take_profit_price=take_profit_price,
+                            stop_loss_price=stop_loss_price,
+                            tp_sl_type=OrderTpslType.ORDER if (take_profit_price or stop_loss_price) else None,
+                        )
+                        logger.info("Original order placed successfully after position reduction")
+                    except Exception as retry_e:
+                        logger.error(f"Failed to place order after position reduction: {retry_e}")
+                else:
+                    logger.info("Position reduction disabled, skipping...")
+            else:
+                # Re-raise the exception if it's not the specific error we want to handle
+                raise e
 
+    async def _reduce_position_to_free_margin(self):
+        """Reduce current position by placing a market order in opposite direction."""
+        if not self.position_manager.has_position:
+            logger.info("No position to reduce")
+            return
+        
+        current_position = self.position_manager.current_position
+        logger.info(f"Reducing position: {current_position.side} {current_position.size}")
+        
+        try:
+            # Determine the side of the order to reduce position
+            from x10.perpetual.orders import OrderSide
+            reduction_side = OrderSide.SELL if current_position.side == "LONG" else OrderSide.BUY
+            
+            # Get current market price
+            market_price = await self.market_data.get_price(refresh=True)
+            
+            # Reduce half of the current position to avoid over-reduction
+            reduction_size = current_position.size / Decimal("2")
+            
+            logger.info(f"Placing market order to reduce position: {reduction_side.name} {reduction_size}")
+            
+            # Place market order to reduce position
+            await self.order_manager.place_order(
+                side=reduction_side,
+                size=reduction_size,
+                price=market_price,
+                post_only=False,  # Allow market order
+                reduce_only=True,  # Only reduce existing position
+                expire_minutes=5,  # Short expiration for market order
+            )
+            
+            logger.info(f"Position reduction order placed: {reduction_side.name} {reduction_size}")
+            
+            # Wait a moment for the position to update
+            await asyncio.sleep(1)
+            await self.position_manager.update()
+            
+        except Exception as e:
+            logger.error(f"Error reducing position: {e}")
+    
     async def _input_listener(self) -> None:
         """Listen for 'q' input to gracefully shutdown."""
         loop = asyncio.get_event_loop()
@@ -364,6 +453,13 @@ class TradingBot:
         """Main trading loop."""
         # Setup signal handlers for Docker graceful shutdown
         self._setup_signal_handlers()
+        
+        # Set start time for runtime tracking
+        import time
+        self.start_time = time.time()
+        
+        # Fetch initial PnL values
+        await self._fetch_initial_pnl()
 
         logger.info("=" * 60)
         logger.info("STARTING TRADING BOT")
@@ -428,12 +524,105 @@ class TradingBot:
     async def cleanup(self) -> None:
         """Cleanup on shutdown."""
         logger.info("Cleaning up...")
-
+        
+        import time
+        
         if self.order_manager:
             await self.order_manager.cancel_all_orders()
 
         if self.trading_client:
             await self.trading_client.close()
-
+        
         logger.info("Bot shutdown complete")
+        
+        # Calculate and display runtime statistics after cleanup
+        if self.start_time:
+            runtime_seconds = time.time() - self.start_time
+            runtime_formatted = self._format_duration(runtime_seconds)
+            
+            # Get statistics from order manager
+            orders_placed = getattr(self.order_manager, 'orders_placed', 0) if self.order_manager else 0
+            filled_volume = getattr(self.order_manager, 'cumulative_filled_volume', 0) if self.order_manager else 0
+            total_filled_orders = getattr(self.order_manager, 'total_filled_orders', 0) if self.order_manager else 0
+            
+            # Calculate session PnL
+            final_realised_pnl, final_unrealised_pnl = await self._calculate_session_pnl()
+            session_realised_pnl = final_realised_pnl - self.initial_realised_pnl
+            session_unrealised_pnl = final_unrealised_pnl - self.initial_unrealised_pnl
+            session_total_pnl = session_realised_pnl + session_unrealised_pnl
+            
+            logger.info("=" * 60)
+            logger.info("BOT RUNTIME STATISTICS")
+            logger.info("=" * 60)
+            logger.info(f"Runtime: {runtime_formatted}")
+            logger.info(f"Total Volume Filled: ${filled_volume:.2f}")
+            logger.info(f"Total Orders Placed: {orders_placed}")
+            logger.info(f"Total Orders Filled: {total_filled_orders}")
+            logger.info(f"Session PnL: ${session_total_pnl:.2f} (Realised: ${session_realised_pnl:.2f}, Unrealised: ${session_unrealised_pnl:.2f})")
+            logger.info("=" * 60)
+    
+    async def _fetch_initial_pnl(self):
+        """Fetch initial PnL values when the bot starts."""
+        try:
+            # Get current positions for unrealised PnL
+            positions_response = await self.trading_client.account.get_positions()
+            if positions_response and positions_response.data:
+                for position in positions_response.data:
+                    self.initial_unrealised_pnl += Decimal(str(position.unrealised_pnl))
+                    self.initial_realised_pnl += Decimal(str(position.realised_pnl))
+            
+            # Get position history for initial realised PnL
+            history_response = await self.trading_client.account.get_positions_history(
+                limit=100  # Get recent position history
+            )
+            if history_response and history_response.data:
+                for position in history_response.data:
+                    self.initial_realised_pnl += Decimal(str(position.realised_pnl))
+            
+            logger.info(f"Initial PnL: Unrealised=${self.initial_unrealised_pnl:.2f}, Realised=${self.initial_realised_pnl:.2f}")
+        
+        except Exception as e:
+            logger.error(f"Error fetching initial PnL: {e}")
+            # Default to 0 if unable to fetch
+            self.initial_realised_pnl = Decimal("0")
+            self.initial_unrealised_pnl = Decimal("0")
+    
+    async def _calculate_session_pnl(self) -> tuple[Decimal, Decimal]:
+        """Calculate final PnL values and return (realised_pnl, unrealised_pnl)."""
+        final_realised_pnl = Decimal("0")
+        final_unrealised_pnl = Decimal("0")
+        
+        try:
+            # Get current positions for final unrealised PnL
+            positions_response = await self.trading_client.account.get_positions()
+            if positions_response and positions_response.data:
+                for position in positions_response.data:
+                    final_unrealised_pnl += Decimal(str(position.unrealised_pnl))
+                    final_realised_pnl += Decimal(str(position.realised_pnl))
+            
+            # Get position history for final realised PnL
+            history_response = await self.trading_client.account.get_positions_history(
+                limit=100  # Get recent position history
+            )
+            if history_response and history_response.data:
+                for position in history_response.data:
+                    final_realised_pnl += Decimal(str(position.realised_pnl))
+        
+        except Exception as e:
+            logger.error(f"Error calculating final PnL: {e}")
+            
+        return final_realised_pnl, final_unrealised_pnl
+    
+    def _format_duration(self, seconds: float) -> str:
+        """Format duration in seconds to human-readable format."""
+        hours = int(seconds // 3600)
+        minutes = int((seconds % 3600) // 60)
+        secs = int(seconds % 60)
+        
+        if hours > 0:
+            return f"{hours}h {minutes}m {secs}s"
+        elif minutes > 0:
+            return f"{minutes}m {secs}s"
+        else:
+            return f"{secs}s"
 
