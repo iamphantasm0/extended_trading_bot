@@ -6,4 +6,10 @@ services:
     stdin_open: true   # allows 'q' to quit
     tty: true          # interactive terminal
     restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+        compress: "true"
 

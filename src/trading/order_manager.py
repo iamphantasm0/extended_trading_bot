@@ -330,31 +330,33 @@ class OrderManager:
         
         try:
             # Fetch open orders to check filled quantities
+            open_orders_map = {}
             try:
                 open_orders_response = await self.trading_client.account.get_open_orders()
                 
-                open_orders_map = {}
                 if open_orders_response and open_orders_response.data:
                     for order in open_orders_response.data:
                         open_orders_map[order.id] = order
             except Exception as e:
                 logger.error(f"Error fetching open orders: {e}")
-                open_orders_map = {}
+                # Continue with empty map if fetching fails
+                pass
             
             # Also fetch recent order history to get filled orders that are no longer open
+            history_map = {}
             try:
                 history_response = await self.trading_client.account.get_orders_history(
                     market_names=[self.market],
                     limit=100
                 )
                 
-                history_map = {}
                 if history_response and history_response.data:
                     for order in history_response.data:
                         history_map[order.id] = order
             except Exception as e:
                 logger.error(f"Error fetching order history: {e}")
-                history_map = {}
+                # Continue with empty map if fetching fails
+                pass
                 
                 # Track new filled volume to add to cumulative
                 new_filled_volume = Decimal("0")
