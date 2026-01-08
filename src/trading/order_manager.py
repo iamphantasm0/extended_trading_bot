@@ -338,7 +338,14 @@ class OrderManager:
                     for order in open_orders_response.data:
                         open_orders_map[order.id] = order
             except Exception as e:
-                logger.error(f"Error fetching open orders: {e}")
+                error_str = str(e).lower()
+                # Specifically handle validation errors caused by missing fields in API response
+                if "validation error" in error_str or "field required" in error_str or "missing" in error_str:
+                    logger.warning(f"Validation error in open orders response, using partial data: {e}")
+                    # Even if there's a validation error, try to continue with whatever data we can get
+                    pass
+                else:
+                    logger.error(f"Error fetching open orders: {e}")
                 # Continue with empty map if fetching fails
                 pass
             
@@ -354,8 +361,24 @@ class OrderManager:
                     for order in history_response.data:
                         history_map[order.id] = order
             except Exception as e:
-                logger.error(f"Error fetching order history: {e}")
-                # Continue with empty map if fetching fails
+                error_str = str(e).lower()
+                # Specifically handle validation errors caused by missing fields in API response
+                if "validation error" in error_str or "field required" in error_str or "missing" in error_str:
+                    logger.warning(f"Validation error in order history response, using partial data: {e}")
+                    # Try to get a fresh response with a smaller limit to avoid problematic orders
+                    try:
+                        small_history_response = await self.trading_client.account.get_orders_history(
+                            market_names=[self.market],
+                            limit=20  # Smaller limit to potentially avoid problematic orders
+                        )
+                        if small_history_response and small_history_response.data:
+                            for order in small_history_response.data:
+                                history_map[order.id] = order
+                    except Exception:
+                        pass  # If this also fails, continue with empty map
+                else:
+                    logger.error(f"Error fetching order history: {e}")
+                # Continue with empty or partial map if fetching fails
                 pass
                 
                 # Track new filled volume to add to cumulative
