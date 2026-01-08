@@ -40,15 +40,29 @@ class VolumeStrategy(TradingStrategy):
         position_size: Decimal,
     ) -> Optional[Signal]:
         """
-        Generate a random buy/sell signal for volume generation.
-        
-        Always generates a signal (for continuous volume).
+        Generate a buy/sell signal for volume generation with position awareness.
         """
         if not self.enabled:
             return None
         
-        # Random side selection for market neutrality
-        signal_type = random.choice([SignalType.BUY, SignalType.SELL])
+        # Skip if position is already at maximum size to avoid exceeding limits
+        if position_size >= self.max_size:
+            logger.debug("Maximum position size reached, skipping volume generation")
+            return None
+        
+        # Random side selection for market neutrality, but consider current position
+        # Avoid adding to position if already at risky levels
+        if position_size > self.max_size * Decimal("0.8"):  # 80% of max
+            # Prefer opposite side if position is getting large
+            if position_side == "LONG":
+                signal_type = SignalType.SELL
+            elif position_side == "SHORT":
+                signal_type = SignalType.BUY
+            else:
+                signal_type = random.choice([SignalType.BUY, SignalType.SELL])
+        else:
+            # Normal random selection when position is manageable
+            signal_type = random.choice([SignalType.BUY, SignalType.SELL])
         
         return Signal(
             signal_type=signal_type,

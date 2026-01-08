@@ -41,17 +41,26 @@ class TrendFollowingStrategy(TradingStrategy):
         self.price_history: deque[Decimal] = deque(maxlen=lookback_periods)
     
     def _calculate_momentum(self) -> Optional[Decimal]:
-        """Calculate price momentum as percentage change."""
+        """Calculate price momentum using average of recent changes."""
         if len(self.price_history) < 2:
             return None
         
-        oldest = self.price_history[0]
-        newest = self.price_history[-1]
+        # Calculate momentum as the percentage change from average of early period to average of late period
+        # This reduces sensitivity to single price spikes at either end
+        split_point = len(self.price_history) // 2
+        early_prices = list(self.price_history)[:split_point]
+        late_prices = list(self.price_history)[split_point:]
         
-        if oldest == 0:
+        if not early_prices or not late_prices:
             return None
         
-        return ((newest - oldest) / oldest) * 100
+        avg_early = sum(early_prices) / len(early_prices)
+        avg_late = sum(late_prices) / len(late_prices)
+        
+        if avg_early == 0:
+            return None
+        
+        return ((avg_late - avg_early) / avg_early) * 100
     
     async def evaluate(
         self,
@@ -60,7 +69,7 @@ class TrendFollowingStrategy(TradingStrategy):
         position_size: Decimal,
     ) -> Optional[Signal]:
         """
-        Evaluate trend and generate signal if strong enough.
+        Evaluate trend and generate signal with position awareness.
         """
         if not self.enabled:
             return None
@@ -81,6 +90,11 @@ class TrendFollowingStrategy(TradingStrategy):
         
         # Check if momentum exceeds threshold
         if momentum > self.threshold_pct:
+            # Check if already long - avoid adding to strong long position
+            if position_side == "LONG" and position_size > self.max_size * Decimal("0.5"):
+                logger.debug("Already long with significant position, skipping buy signal")
+                return None
+                
             strength = min(float(momentum / self.threshold_pct) / 2, 1.0)
             return Signal(
                 signal_type=SignalType.BUY,
@@ -89,6 +103,11 @@ class TrendFollowingStrategy(TradingStrategy):
             )
         
         if momentum < -self.threshold_pct:
+            # Check if already short - avoid adding to strong short position
+            if position_side == "SHORT" and position_size > self.max_size * Decimal("0.5"):
+                logger.debug("Already short with significant position, skipping sell signal")
+                return None
+                
             strength = min(float(abs(momentum) / self.threshold_pct) / 2, 1.0)
             return Signal(
                 signal_type=SignalType.SELL,
